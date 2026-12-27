@@ -5,6 +5,7 @@ import {
   Check,
   Lock,
   Menu,
+  Mic,
   Plus,
   Trash2,
   X,
@@ -21,12 +22,13 @@ import type {
 import type { TaskFormPayload } from '../TaskModal';
 import { todayISO } from '../../utils/planner';
 import { MiloAvatar, readMiloAvatar, saveMiloAvatar } from '../MiloAvatar';
+import { VoiceRecorder, type RecordedAudio } from '../VoiceRecorder';
 import { getAuthHeaders } from '../../lib/firebase';
 
 const PRIORITY_DOT: Record<SuggestedTask['priority'], string> = {
-  high: 'bg-red-500',
-  medium: 'bg-yellow-400',
-  low: 'bg-emerald-500',
+  high: 'bg-[#c45c52] dark:bg-[#d9786f]',
+  medium: 'bg-[var(--accent-sage)]',
+  low: 'bg-[#4f8a6b] dark:bg-[#6cb08c]',
 };
 
 const PRIORITY_LABEL: Record<SuggestedTask['priority'], string> = {
@@ -75,7 +77,18 @@ export function CompanionView({
     profile.miloAvatar || readMiloAvatar(),
   );
   const [personaSaved, setPersonaSaved] = useState(false);
+  const [streamingText, setStreamingText] = useState('');
+  const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const inFlightRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   const rememberChats = profile.rememberChats !== false;
   const storeChatHistory = profile.storeChatHistory !== false;
@@ -117,12 +130,53 @@ export function CompanionView({
     window.setTimeout(() => setPersonaSaved(false), 2200);
   };
 
+  const handleTranscribeVoiceNote = async (audio: RecordedAudio) => {
+    setError('');
+    setTranscribing(true);
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = String(reader.result || '');
+          const comma = result.indexOf(',');
+          resolve(comma >= 0 ? result.slice(comma + 1) : result);
+        };
+        reader.onerror = () => reject(new Error('Could not read audio clip.'));
+        reader.readAsDataURL(audio.blob);
+      });
+
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/companion/transcribe', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          audioBase64: base64,
+          mimeType: audio.mimeType,
+        }),
+      });
+      const data = (await res.json()) as { transcript?: string; error?: string };
+      if (!res.ok || !data.transcript) {
+        throw new Error(data.error || 'Could not transcribe voice note right now.');
+      }
+      setInput((prev) => (prev.trim() ? `${prev.trim()} ${data.transcript}` : data.transcript || ''));
+      setShowVoiceRecorder(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Voice transcription failed.');
+    } finally {
+      setTranscribing(false);
+    }
+  };
+
   const sendMessage = async (rawText: string) => {
     const text = rawText.trim();
-    if (!text || loading) return;
+    if (!text || loading || inFlightRef.current) return;
 
+    inFlightRef.current = true;
     setError('');
     setInput('');
+    setStreamingText('');
+    setShowVoiceRecorder(false);
+
     const userMsg: CompanionMessage = {
       id: `msg-u-${Date.now().toString(36)}`,
       role: 'user',
@@ -142,64 +196,140 @@ export function CompanionView({
         }
       : null;
 
+    const payload = {
+      message: text,
+      companionName: profile.companionName,
+      companionVibe: profile.companionVibe,
+      userName: profile.displayName,
+      today: todayISO(),
+      dailyIntention: profile.dailyIntention,
+      rememberChats,
+      connectedContext,
+      history: rememberChats
+        ? messages.slice(-8).map((m) => ({ role: m.role, text: m.text }))
+        : [],
+      tasks: tasks.slice(0, 30).map((t) => ({
+        title: t.title,
+        completed: t.completed,
+        priority: t.priority,
+        dueDate: t.dueDate,
+        dueTime: t.dueTime,
+        category: t.category,
+      })),
+      sharedDiaryEntry: attachedDiary,
+    };
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 25000);
+
+    const normalizeSuggested = (arr: unknown): SuggestedTask[] =>
+      Array.isArray(arr)
+        ? arr.map((item) => {
+            const st = (item || {}) as Partial<SuggestedTask>;
+            return {
+              title: String(st.title || '').slice(0, 160),
+              dueDate: st.dueDate || '',
+              dueTime: st.dueTime || '',
+              priority: st.priority === 'high' || st.priority === 'low' ? st.priority : 'medium',
+              category: String(st.category || 'Personal').slice(0, 40),
+              notes: '',
+              status: 'pending' as const,
+            };
+          })
+        : [];
+
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch('/api/companion/chat', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          message: text,
-          companionName: profile.companionName,
-          companionVibe: profile.companionVibe,
-          userName: profile.displayName,
-          today: todayISO(),
-          dailyIntention: profile.dailyIntention,
-          rememberChats,
-          connectedContext,
-          history: rememberChats
-            ? messages.slice(-8).map((m) => ({ role: m.role, text: m.text }))
-            : [],
-          tasks: tasks.slice(0, 30).map((t) => ({
-            title: t.title,
-            completed: t.completed,
-            priority: t.priority,
-            dueDate: t.dueDate,
-            dueTime: t.dueTime,
-            category: t.category,
-          })),
-          sharedDiaryEntry: attachedDiary,
-        }),
-      });
+      let finalReply = '';
+      let finalTasks: SuggestedTask[] = [];
+      let streamedOk = false;
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || `Could not reach ${profile.companionName}.`);
+      // Primary: fast SSE streaming endpoint
+      try {
+        const res = await fetch('/api/companion/chat/stream', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+
+        if (res.ok && res.body && (res.headers.get('content-type') || '').includes('text/event-stream')) {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let sseBuf = '';
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            sseBuf += decoder.decode(value, { stream: true });
+            const blocks = sseBuf.split('\n\n');
+            sseBuf = blocks.pop() || '';
+            for (const block of blocks) {
+              const line = block.split('\n').find((l) => l.startsWith('data:'));
+              if (!line) continue;
+              const rawJson = line.slice(5).trim();
+              if (!rawJson) continue;
+              const ev = JSON.parse(rawJson) as {
+                type?: string;
+                text?: string;
+                suggestedTasks?: unknown[];
+                error?: string;
+              };
+              if (ev.type === 'delta' && ev.text) {
+                finalReply += ev.text;
+                setStreamingText(finalReply);
+              } else if (ev.type === 'tasks') {
+                finalTasks = normalizeSuggested(ev.suggestedTasks);
+              } else if (ev.type === 'error') {
+                throw new Error(ev.error || `Could not reach ${profile.companionName}.`);
+              } else if (ev.type === 'done') {
+                streamedOk = true;
+              }
+            }
+          }
+          if (finalReply.trim()) streamedOk = true;
+        }
+      } catch (streamErr) {
+        if (controller.signal.aborted) throw streamErr;
+        // Fall through cleanly to backward-compatible JSON route
       }
 
-      const suggestedTasks: SuggestedTask[] = Array.isArray(data.suggestedTasks)
-        ? data.suggestedTasks.map((st: SuggestedTask) => ({
-            title: String(st.title || '').slice(0, 160),
-            dueDate: st.dueDate || '',
-            dueTime: st.dueTime || '',
-            priority: st.priority === 'high' || st.priority === 'low' ? st.priority : 'medium',
-            category: String(st.category || 'Personal').slice(0, 40),
-            notes: '',
-            status: 'pending',
-          }))
-        : [];
+      if (!streamedOk) {
+        const res = await fetch('/api/companion/chat', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || `Could not reach ${profile.companionName}.`);
+        }
+        finalReply = data.reply || "I'm right here with you. One clear step at a time.";
+        finalTasks = normalizeSuggested(data.suggestedTasks);
+      }
 
       const assistantMsg: CompanionMessage = {
         id: `msg-a-${Date.now().toString(36)}`,
         role: 'assistant',
-        text: data.reply || "I'm right here with you. One small step at a time.",
+        text: finalReply.trim() || "I'm right here with you. One clear step at a time.",
         createdAt: new Date().toISOString(),
-        suggestedTasks,
+        suggestedTasks: finalTasks,
       };
+      setStreamingText('');
       onAppendMessage(assistantMsg);
       if (sharedDiaryEntry) onClearSharedDiary();
     } catch (err) {
-      setError(err instanceof Error ? err.message : `Something went wrong reaching ${profile.companionName}.`);
+      setStreamingText('');
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setError(`${profile.companionName} took too long to reply. Please try again.`);
+      } else {
+        setError(err instanceof Error ? err.message : `Something went wrong reaching ${profile.companionName}.`);
+      }
     } finally {
+      window.clearTimeout(timeoutId);
+      abortRef.current = null;
+      inFlightRef.current = false;
       setLoading(false);
     }
   };
@@ -234,7 +364,7 @@ export function CompanionView({
             <h1 className="mt-1 font-sans text-sm font-semibold text-[var(--text-primary)] leading-tight truncate max-w-[200px]">
               {profile.companionName || 'Milo'}
             </h1>
-            <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+            <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-muted)]">
               <span className={`h-1.5 w-1.5 rounded-full ${loading ? 'bg-amber-400 animate-pulse' : 'bg-emerald-500'}`} />
               {loading ? 'Typing...' : !storeChatHistory ? 'Session only' : !rememberChats ? 'Fresh replies' : 'Active'}
             </span>
@@ -314,7 +444,7 @@ export function CompanionView({
                   </div>
 
                   {isLastUser && (
-                    <span className="mt-1 pr-1 text-[10px] font-medium text-[var(--text-muted)]">
+                    <span className="mt-1 pr-1 text-[12px] font-medium text-[var(--text-muted)]">
                       {storeChatHistory ? 'Delivered' : 'Sent (not saved)'}
                     </span>
                   )}
@@ -375,17 +505,23 @@ export function CompanionView({
             })
           )}
 
-          {/* iMessage typing indicator bubble */}
+          {/* Live streaming reply or typing indicator bubble */}
           {loading && (
             <div className="flex items-end gap-2">
               <div className="h-7 w-7 shrink-0 overflow-hidden rounded-full border border-[var(--border-hairline)]">
                 <MiloAvatar style={avatarStyle} className="h-7 w-7" />
               </div>
-              <div className="inline-flex items-center gap-1 rounded-[20px] rounded-bl-[6px] bg-[#E9E9EB] dark:bg-[#262629] px-4 py-3">
-                <span className="h-2 w-2 rounded-full bg-[#8E8E93] animate-bounce" />
-                <span className="h-2 w-2 rounded-full bg-[#8E8E93] animate-bounce [animation-delay:120ms]" />
-                <span className="h-2 w-2 rounded-full bg-[#8E8E93] animate-bounce [animation-delay:240ms]" />
-              </div>
+              {streamingText ? (
+                <div className="max-w-[85%] rounded-[20px] rounded-bl-[6px] bg-[#E9E9EB] dark:bg-[#262629] px-4 py-2.5 text-[14px] leading-[1.45] text-[#111827] dark:text-[#F5F5F7]">
+                  <p className="whitespace-pre-line">{streamingText}</p>
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-1 rounded-[20px] rounded-bl-[6px] bg-[#E9E9EB] dark:bg-[#262629] px-4 py-3">
+                  <span className="h-2 w-2 rounded-full bg-[#8E8E93] animate-bounce" />
+                  <span className="h-2 w-2 rounded-full bg-[#8E8E93] animate-bounce [animation-delay:120ms]" />
+                  <span className="h-2 w-2 rounded-full bg-[#8E8E93] animate-bounce [animation-delay:240ms]" />
+                </div>
+              )}
             </div>
           )}
 
@@ -418,28 +554,56 @@ export function CompanionView({
           </div>
         )}
 
-        {/* iMessage pill composer */}
+        {/* Optional inline voice recorder panel for Milo voice notes */}
+        {showVoiceRecorder && (
+          <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-paper-solid)]/95 px-3 sm:px-4 pt-3">
+            <VoiceRecorder
+              compact
+              maxDurationSec={120}
+              busy={transcribing}
+              actionLabel="Transcribe to chat"
+              onConfirm={handleTranscribeVoiceNote}
+              onCancel={() => setShowVoiceRecorder(false)}
+            />
+          </div>
+        )}
+
+        {/* iMessage pill composer with Voice Note mic */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void sendMessage(input);
           }}
-          className="border-t border-[var(--border-hairline)] bg-[var(--bg-paper-solid)]/95 px-4 py-3 flex items-center gap-2"
+          className="border-t border-[var(--border-hairline)] bg-[var(--bg-paper-solid)]/95 px-3 sm:px-4 py-3 flex items-center gap-2"
         >
-          <div className="flex flex-1 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] pl-4 pr-1.5 py-1.5">
+          <button
+            type="button"
+            disabled={loading || transcribing}
+            onClick={() => setShowVoiceRecorder((o) => !o)}
+            aria-label={showVoiceRecorder ? 'Hide voice recorder' : 'Record a voice note'}
+            className={`flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full border transition-colors ${
+              showVoiceRecorder
+                ? 'border-[var(--accent-sage)] bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Mic className="h-4 w-4" />
+          </button>
+
+          <div className="flex flex-1 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] pl-4 pr-1.5 py-1.5 min-w-0">
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={`Message ${profile.companionName || 'Milo'}...`}
               aria-label="Message Milo"
-              className="flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              className="flex-1 min-w-0 bg-transparent text-[16px] sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
             />
             <button
               type="submit"
-              disabled={loading || !input.trim()}
+              disabled={loading || transcribing || !input.trim()}
               aria-label="Send message"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#007AFF] dark:bg-[#0A84FF] text-white transition-opacity hover:opacity-90 disabled:opacity-35"
+              className="flex h-9 w-9 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[#007AFF] dark:bg-[#0A84FF] text-white transition-opacity hover:opacity-90 disabled:opacity-35"
             >
               <ArrowUp className="h-4 w-4" strokeWidth={2.5} />
             </button>

@@ -4,6 +4,9 @@ export type NavSection =
   | 'diary'
   | 'companion'
   | 'calendar'
+  | 'screentime'
+  | 'spotify'
+  | 'strava'
   | 'insights'
   | 'settings';
 
@@ -172,6 +175,7 @@ export interface SpotifyTrack {
   playedAt: string;
   url: string;
   durationMs: number;
+  imageUrl?: string;
 }
 
 export interface SpotifyPlaylist {
@@ -188,7 +192,32 @@ export interface SpotifySummary {
   playlists: SpotifyPlaylist[];
   totalRecentMinutes: number;
   topArtist: string;
+  topArtists?: Array<{ name: string; count: number }>;
+  genres?: string[];
   partialAccessNote?: string;
+}
+
+export interface SpotifyAlarm {
+  id: string;
+  time: string; // HH:mm
+  trackId: string;
+  trackName: string;
+  artist: string;
+  imageUrl?: string;
+  trackUrl: string;
+  enabled: boolean;
+  lastTriggeredDate?: string;
+  createdAt: string;
+}
+
+export interface ZenSession {
+  id: string;
+  topic: string;
+  targetMinutes?: number;
+  durationSeconds: number;
+  date: string; // YYYY-MM-DD
+  completed: boolean;
+  createdAt: string;
 }
 
 export interface StravaActivity {

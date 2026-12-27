@@ -21,6 +21,9 @@ const VALID_SECTIONS = new Set<NavSection>([
   'diary',
   'companion',
   'calendar',
+  'screentime',
+  'spotify',
+  'strava',
   'insights',
   'settings',
 ]);

@@ -70,7 +70,7 @@ export function QuoteSlideshow() {
 
   return (
     <div
-      className="paper-card relative rounded-3xl p-7 sm:p-8 overflow-hidden"
+      className="paper-card relative flex h-full flex-col justify-between rounded-3xl p-5 sm:p-7 overflow-hidden"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
@@ -81,11 +81,11 @@ export function QuoteSlideshow() {
       {/* Top header */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--accent-sage)]">
+          <span className="font-mono text-[12px] uppercase tracking-[0.14em] text-[var(--accent-sage)]">
             Daily notes
           </span>
           <span className="h-1 w-1 rounded-full bg-[var(--border-strong)]" aria-hidden="true" />
-          <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+          <span className="font-mono text-[12px] text-[var(--text-muted)] tabular-nums">
             {String(safeIndex + 1).padStart(2, '0')} / {String(quotes.length).padStart(2, '0')}
           </span>
         </div>
@@ -93,7 +93,7 @@ export function QuoteSlideshow() {
       </div>
 
       {/* Smooth crossfade + glide quote stage */}
-      <div className="relative mt-4 min-h-[126px] sm:min-h-[138px] flex items-center">
+      <div className="relative mt-3 sm:mt-4 min-h-[104px] sm:min-h-[118px] flex items-center">
         <AnimatePresence mode="wait" custom={direction}>
           <motion.div
             key={`${dateKey}-${safeIndex}`}
@@ -133,7 +133,7 @@ export function QuoteSlideshow() {
             type="button"
             onClick={() => goTo(safeIndex - 1, -1)}
             aria-label="Previous quote"
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </button>
@@ -163,14 +163,14 @@ export function QuoteSlideshow() {
             type="button"
             onClick={() => goTo(safeIndex + 1, 1)}
             aria-label="Next quote"
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
         </div>
 
         <div className="flex items-center gap-2.5 text-[var(--accent-sage)]">
-          <span className="hidden sm:inline font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--text-muted)]">
+          <span className="hidden sm:inline font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--text-muted)]">
             Renews 12am
           </span>
           <HeartDoodle className="h-4 w-4" />
