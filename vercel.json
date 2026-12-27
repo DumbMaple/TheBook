@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://thebook-backend-4i11.onrender.com/api/:path*"
+    },
+    {
+      "source": "/auth/callback",
+      "destination": "https://thebook-backend-4i11.onrender.com/auth/callback"
+    },
+    {
+      "source": "/auth/callback/",
+      "destination": "https://thebook-backend-4i11.onrender.com/auth/callback/"
+    },
+    {
+      "source": "/((?!api/|auth/callback).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
