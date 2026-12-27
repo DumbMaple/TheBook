@@ -9,6 +9,7 @@ import {
   getDailyQuote,
   getDailyQuotes,
   getDaysInMonth,
+  getFiveColumnMonthDays,
   getMonthCalendarCells,
   getMoodMeta,
   msUntilNextMidnight,
@@ -165,4 +166,39 @@ test('getMoodMeta maps legacy moods cleanly and getDaysInMonth handles leap year
   assert.equal(getDaysInMonth(2024, 1), 29);
   assert.equal(getDaysInMonth(2026, 1), 28);
   assert.equal(getDaysInMonth(2026, 11), 31);
+});
+
+test('getFiveColumnMonthDays handles 28, 29 (leap), 30, 31-day months and cross-year transitions', () => {
+  const feb2025 = getFiveColumnMonthDays(2025, 1);
+  assert.equal(feb2025.length, 28);
+  assert.equal(feb2025[0].label, '01');
+  assert.equal(feb2025[0].iso, '2025-02-01');
+  assert.equal(feb2025[27].label, '28');
+  assert.equal(feb2025[27].iso, '2025-02-28');
+
+  const feb2024 = getFiveColumnMonthDays(2024, 1);
+  assert.equal(feb2024.length, 29);
+  assert.equal(feb2024[28].iso, '2024-02-29');
+
+  const feb2028 = getFiveColumnMonthDays(2028, 1);
+  assert.equal(feb2028.length, 29);
+  assert.equal(feb2028[28].label, '29');
+
+  const apr2026 = getFiveColumnMonthDays(2026, 3);
+  assert.equal(apr2026.length, 30);
+  assert.equal(apr2026[29].iso, '2026-04-30');
+
+  const jan2026 = getFiveColumnMonthDays(2026, 0);
+  assert.equal(jan2026.length, 31);
+  assert.equal(jan2026[30].iso, '2026-01-31');
+
+  const dec2026 = getFiveColumnMonthDays(2026, 11);
+  assert.equal(dec2026.length, 31);
+  assert.equal(dec2026[30].iso, '2026-12-31');
+
+  // Cross-year wrap via JS Date monthIndex 12 -> Jan next year
+  const janNext = getFiveColumnMonthDays(2026, 12);
+  assert.equal(janNext.length, 31);
+  assert.equal(janNext[0].iso, '2027-01-01');
+  assert.equal(janNext[30].iso, '2027-01-31');
 });

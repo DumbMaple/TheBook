@@ -22,8 +22,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'The Book — Planner & Diary',
-          short_name: 'The Book',
+          name: 'TheBook',
+          short_name: 'TheBook',
           description: 'A calm, starry personal planner, private diary, and AI companion.',
           theme_color: '#0d1016',
           background_color: '#05070b',

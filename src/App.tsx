@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
   BarChart3,
@@ -14,21 +14,26 @@ import {
   ChevronLeft,
   ChevronRight,
   Home,
+  Link2,
+  Menu,
   MessageCircle,
   Moon,
   Plus,
   Settings,
   Sun,
+  X,
 } from 'lucide-react';
 import type { DiaryEntry, HabitItem, MemoryItem, NavSection, Priority, TaskItem } from './types';
 import { useBookStore } from './hooks/useBookStore';
 import { useConnectedApps } from './hooks/useConnectedApps';
+import { useNavigationHistory, type OverlayId } from './hooks/useNavigationHistory';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { TaskModal, type TaskFormPayload } from './components/TaskModal';
 import { TBLogo } from './components/Doodles';
+import { MiloAvatar, readMiloAvatar } from './components/MiloAvatar';
 import { StarryBackground } from './components/StarryBackground';
-import { PageShellTransition, ScrollProgressBar } from './components/MotionPrimitives';
+import { PAPER_EASE, PageShellTransition, ScrollProgressBar } from './components/MotionPrimitives';
 import { HomeView } from './components/views/HomeView';
 import { TasksView } from './components/views/TasksView';
 import { DiaryView } from './components/views/DiaryView';
@@ -68,28 +73,62 @@ function BookAppShell() {
     authReady: store.authReady,
     isVerifiedSession: store.isVerifiedSession,
   });
-  const [section, setSection] = useState<NavSection>('home');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
   const [modalDefaultDate, setModalDefaultDate] = useState<string | undefined>(undefined);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null);
   const [sharedDiaryEntry, setSharedDiaryEntry] = useState<DiaryEntry | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [calendarDaySheetOpen, setCalendarDaySheetOpen] = useState(false);
   const [focusConnectionsToken, setFocusConnectionsToken] = useState(0);
 
+  const syncOverlayFromHistory = useCallback((overlay: OverlayId | null) => {
+    setMoreOpen(overlay === 'more');
+    setTaskModalOpen(overlay === 'task-modal');
+    setNotifOpen(overlay === 'notifications');
+    setCalendarDaySheetOpen(overlay === 'calendar-day');
+    if (overlay !== 'confirm-delete') {
+      setPendingDelete(null);
+    }
+  }, []);
+
+  const { section, navigateTo, pushOverlay, closeOverlay } = useNavigationHistory(syncOverlayFromHistory);
+
   const unreadCount = store.notifications.filter((n) => !n.read).length;
+  const connectedCount = Object.values(connected.records).filter((r) => r.status === 'connected').length;
 
   const openNewTask = (dateIso?: string) => {
     setEditingTask(null);
     setModalDefaultDate(dateIso !== undefined ? dateIso : todayISO());
+    setMoreOpen(false);
+    setNotifOpen(false);
     setTaskModalOpen(true);
+    pushOverlay('task-modal');
   };
 
   const openEditTask = (task: TaskItem) => {
     setEditingTask(task);
     setModalDefaultDate(undefined);
+    setMoreOpen(false);
+    setNotifOpen(false);
     setTaskModalOpen(true);
+    pushOverlay('task-modal');
+  };
+
+  const handleCloseTaskModal = () => {
+    closeOverlay('task-modal');
+  };
+
+  const openDeleteConfirm = (next: PendingDelete) => {
+    setPendingDelete(next);
+    if (next) pushOverlay('confirm-delete');
+  };
+
+  const handleCancelDelete = () => {
+    setPendingDelete(null);
+    closeOverlay('confirm-delete');
   };
 
   const handleQuickAddTask = (title: string, priority: Priority = 'medium') => {
@@ -120,24 +159,48 @@ function BookAppShell() {
     if (pendingDelete.kind === 'memory') store.deleteMemory(pendingDelete.item.id);
     if (pendingDelete.kind === 'chat') void store.clearCompanionHistory();
     setPendingDelete(null);
+    closeOverlay('confirm-delete');
   };
 
   const handleShareEntry = (entry: DiaryEntry) => {
     setSharedDiaryEntry(entry);
-    setSection('companion');
+    navigateTo('companion');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleNavigate = (next: NavSection) => {
-    setSection(next);
+    setMoreOpen(false);
     setNotifOpen(false);
+    navigateTo(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOpenConnections = () => {
-    setSection('settings');
+    setMoreOpen(false);
     setNotifOpen(false);
+    navigateTo('settings');
     setFocusConnectionsToken((n) => n + 1);
+  };
+
+  const handleToggleMore = () => {
+    if (moreOpen) {
+      closeOverlay('more');
+    } else {
+      setNotifOpen(false);
+      setMoreOpen(true);
+      pushOverlay('more');
+    }
+  };
+
+  const handleToggleNotifications = () => {
+    if (notifOpen) {
+      closeOverlay('notifications');
+    } else {
+      setMoreOpen(false);
+      setNotifOpen(true);
+      pushOverlay('notifications');
+      if (unreadCount > 0) store.markAllNotificationsRead();
+    }
   };
 
   // Protected route gate: loading -> auth screens -> onboarding -> authenticated workspace
@@ -214,6 +277,15 @@ function BookAppShell() {
         theme={store.profile.theme}
         onToggleTheme={toggleTheme}
         onComplete={store.completeOnboarding}
+        integrations={{
+          records: connected.records,
+          config: connected.config,
+          busyProvider: connected.busyProvider,
+          error: connected.error,
+          notice: connected.notice,
+          onConnectOAuth: connected.connectOAuth,
+          onEnableScreenTime: connected.enableScreenTimeTracking,
+        }}
       />
     );
   }
@@ -368,12 +440,9 @@ function BookAppShell() {
 
             <button
               type="button"
-              onClick={() => {
-                setNotifOpen((o) => !o);
-                if (!notifOpen && unreadCount > 0) store.markAllNotificationsRead();
-              }}
+              onClick={handleToggleNotifications}
               aria-label="Open notifications"
-              className="relative flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)]"
+              className="relative flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)]"
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
@@ -412,8 +481,8 @@ function BookAppShell() {
                     </h3>
                     <button
                       type="button"
-                      onClick={() => setNotifOpen(false)}
-                      className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      onClick={() => closeOverlay('notifications')}
+                      className="min-h-[36px] px-2 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     >
                       Close
                     </button>
@@ -446,7 +515,7 @@ function BookAppShell() {
           </div>
         )}
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-8 pt-7 pb-24 md:pb-12">
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-8 pt-5 sm:pt-7 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-12">
           <AnimatePresence mode="wait">
             <PageShellTransition viewKey={section}>
               {section === 'home' && (
@@ -461,7 +530,7 @@ function BookAppShell() {
                   onOpenNewTask={() => openNewTask()}
                   onEditTask={openEditTask}
                   onToggleTask={(id) => void store.toggleTask(id)}
-                  onDeleteTask={(item) => setPendingDelete({ kind: 'task', item })}
+                  onDeleteTask={(item) => openDeleteConfirm({ kind: 'task', item })}
                   onQuickAddTask={handleQuickAddTask}
                   onToggleHabitToday={(habitId) => void store.toggleHabitToday(habitId)}
                 />
@@ -475,11 +544,11 @@ function BookAppShell() {
                   onOpenNewTask={() => openNewTask()}
                   onEditTask={openEditTask}
                   onToggleTask={(id) => void store.toggleTask(id)}
-                  onDeleteTask={(item) => setPendingDelete({ kind: 'task', item })}
+                  onDeleteTask={(item) => openDeleteConfirm({ kind: 'task', item })}
                   onAddCategory={handleAddCategory}
                   onAddHabit={(name, cat) => void store.addHabit(name, cat)}
                   onToggleHabitToday={(id, dateIso) => void store.toggleHabitToday(id, dateIso)}
-                  onDeleteHabit={(item) => setPendingDelete({ kind: 'habit', item })}
+                  onDeleteHabit={(item) => openDeleteConfirm({ kind: 'habit', item })}
                 />
               )}
 
@@ -489,10 +558,10 @@ function BookAppShell() {
                   memories={store.memories}
                   companionName={store.profile.companionName}
                   onSaveEntry={(payload, editId) => void store.saveDiaryEntry(payload, editId)}
-                  onDeleteEntry={(item) => setPendingDelete({ kind: 'diary', item })}
+                  onDeleteEntry={(item) => openDeleteConfirm({ kind: 'diary', item })}
                   onShareEntryWithCompanion={handleShareEntry}
                   onAddMemory={store.addMemory}
-                  onDeleteMemory={(item) => setPendingDelete({ kind: 'memory', item })}
+                  onDeleteMemory={(item) => openDeleteConfirm({ kind: 'memory', item })}
                 />
               )}
 
@@ -507,7 +576,7 @@ function BookAppShell() {
                   onUpdateProfile={(patch) => void store.updateProfile(patch)}
                   onAppendMessage={(msg) => void store.appendCompanionMessage(msg)}
                   onUpdateSuggestedStatus={store.updateSuggestedTaskStatus}
-                  onClearHistory={() => setPendingDelete({ kind: 'chat' })}
+                  onClearHistory={() => openDeleteConfirm({ kind: 'chat' })}
                   onConfirmAddTask={(payload: TaskFormPayload) => void store.saveTask(payload)}
                 />
               )}
@@ -517,6 +586,14 @@ function BookAppShell() {
                   tasks={store.tasks}
                   onToggleTask={(id) => void store.toggleTask(id)}
                   onOpenNewTaskForDate={(dateIso) => openNewTask(dateIso)}
+                  onEditTask={openEditTask}
+                  onDeleteTask={(item) => openDeleteConfirm({ kind: 'task', item })}
+                  mobileSheetOpen={calendarDaySheetOpen}
+                  onOpenMobileSheet={() => {
+                    setCalendarDaySheetOpen(true);
+                    pushOverlay('calendar-day');
+                  }}
+                  onCloseMobileSheet={() => closeOverlay('calendar-day')}
                 />
               )}
 
@@ -575,38 +652,198 @@ function BookAppShell() {
         </main>
       </div>
 
-      {/* Mobile bottom navigation bar — compact height under 15% cap */}
+      {/* Mobile 5-item bottom navigation bar with safe-area bottom inset */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-[var(--border-hairline)] bg-[var(--bg-paper-solid)]/97 h-16 px-1"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-5 items-stretch border-t border-[var(--border-hairline)] bg-[var(--bg-paper-solid)]/98 min-h-[64px] px-1 pb-[env(safe-area-inset-bottom,0px)]"
       >
         {[
           { id: 'home' as NavSection, label: 'Home', icon: Home },
           { id: 'tasks' as NavSection, label: 'Tasks', icon: CheckSquare },
           { id: 'diary' as NavSection, label: 'Diary', icon: BookOpen },
-          { id: 'companion' as NavSection, label: 'Milo', icon: MessageCircle },
-          { id: 'calendar' as NavSection, label: 'Cal', icon: CalendarDays },
-          { id: 'insights' as NavSection, label: 'Insights', icon: BarChart3 },
-          { id: 'settings' as NavSection, label: 'More', icon: Settings },
+          { id: 'calendar' as NavSection, label: 'Calendar', icon: CalendarDays },
         ].map((item) => {
           const Icon = item.icon;
-          const active = section === item.id;
+          const active = !moreOpen && section === item.id;
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => handleNavigate(item.id)}
+              aria-current={active ? 'page' : undefined}
               aria-label={item.label}
-              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 text-[10px] font-medium transition-colors ${
-                active ? 'text-[var(--accent-sage)]' : 'text-[var(--text-muted)]'
+              className={`flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[11px] font-medium transition-colors ${
+                active
+                  ? 'text-[var(--accent-sage)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
-              <Icon className="h-4 w-4" />
-              <span>{item.label}</span>
+              <Icon className="h-5 w-5 shrink-0" />
+              <span className="leading-none">{item.label}</span>
             </button>
           );
         })}
+
+        <button
+          type="button"
+          onClick={handleToggleMore}
+          aria-expanded={moreOpen}
+          aria-label="More options"
+          className={`flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[11px] font-medium transition-colors ${
+            moreOpen || section === 'companion' || section === 'insights' || section === 'settings'
+              ? 'text-[var(--accent-sage)]'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <Menu className="h-5 w-5 shrink-0" />
+          <span className="leading-none">More</span>
+        </button>
       </nav>
+
+      {/* Mobile slide-up More sheet */}
+      <AnimatePresence>
+        {moreOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="md:hidden fixed inset-0 z-40 flex items-end bg-black/55"
+            role="dialog"
+            aria-modal="true"
+            aria-label="More navigation"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) closeOverlay('more');
+            }}
+          >
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ duration: 0.24, ease: PAPER_EASE }}
+              className="w-full rounded-t-3xl border-t border-[var(--border-hairline)] bg-[var(--bg-paper-solid)] px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] shadow-2xl space-y-2"
+            >
+              <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[var(--border-strong)]" aria-hidden="true" />
+              <div className="flex items-center justify-between px-1 pb-2 border-b border-[var(--border-hairline)]">
+                <span className="font-serif text-xl font-medium text-[var(--text-primary)]">More</span>
+                <button
+                  type="button"
+                  onClick={() => closeOverlay('more')}
+                  aria-label="Close more menu"
+                  className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="space-y-1 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('companion')}
+                  className={`flex min-h-[54px] w-full items-center gap-3.5 rounded-2xl px-3.5 py-2.5 text-left transition-colors ${
+                    section === 'companion'
+                      ? 'bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
+                      : 'text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]'
+                  }`}
+                >
+                  <span className="h-9 w-9 shrink-0 overflow-hidden rounded-full border border-[var(--border-hairline)]">
+                    <MiloAvatar style={store.profile.miloAvatar || readMiloAvatar()} className="h-9 w-9" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-medium leading-tight">
+                      {store.profile.companionName || 'Milo'}
+                    </span>
+                    <span className="block text-[12px] text-[var(--text-muted)]">
+                      Your AI companion &amp; check-ins
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('insights')}
+                  className={`flex min-h-[54px] w-full items-center gap-3.5 rounded-2xl px-3.5 py-2.5 text-left transition-colors ${
+                    section === 'insights'
+                      ? 'bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
+                      : 'text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]'
+                  }`}
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-paper-soft)] text-[var(--accent-sage)]">
+                    <BarChart3 className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-medium leading-tight">Insights</span>
+                    <span className="block text-[12px] text-[var(--text-muted)]">
+                      Completion trends &amp; mood breakdown
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenConnections}
+                  className="flex min-h-[54px] w-full items-center gap-3.5 rounded-2xl px-3.5 py-2.5 text-left text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-paper-soft)]"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-paper-soft)] text-[var(--accent-sage)]">
+                    <Link2 className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-medium leading-tight">Connected Apps</span>
+                    <span className="block text-[12px] text-[var(--text-muted)]">
+                      Spotify, Strava &amp; Screen Time
+                    </span>
+                  </span>
+                  <span className="rounded-full bg-[var(--accent-olive-soft)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--accent-sage)] tabular-nums">
+                    {connectedCount}/2
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('settings')}
+                  className={`flex min-h-[54px] w-full items-center gap-3.5 rounded-2xl px-3.5 py-2.5 text-left transition-colors ${
+                    section === 'settings'
+                      ? 'bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
+                      : 'text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]'
+                  }`}
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-paper-soft)] text-[var(--accent-sage)]">
+                    <Settings className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-medium leading-tight">Settings</span>
+                    <span className="block text-[12px] text-[var(--text-muted)]">
+                      Account, reminders &amp; preferences
+                    </span>
+                  </span>
+                </button>
+              </div>
+
+              <div className="border-t border-[var(--border-hairline)] pt-3 space-y-2.5">
+                <PWAInstallButton />
+
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  className="flex min-h-[48px] w-full items-center justify-between rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)]"
+                >
+                  <span className="flex items-center gap-2.5">
+                    {store.profile.theme === 'dark' ? (
+                      <Sun className="h-4 w-4 text-[var(--accent-sage)]" />
+                    ) : (
+                      <Moon className="h-4 w-4 text-[var(--accent-sage)]" />
+                    )}
+                    <span>{store.profile.theme === 'dark' ? 'Switch to Light mode' : 'Switch to Black mode'}</span>
+                  </span>
+                  <span className="font-mono text-[12px] text-[var(--text-muted)]">
+                    {store.profile.theme === 'dark' ? 'Dark' : 'Light'}
+                  </span>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Task Create / Edit Modal */}
       <TaskModal
@@ -615,7 +852,7 @@ function BookAppShell() {
         defaultDueDate={modalDefaultDate}
         categories={store.profile.customCategories}
         onSave={(payload, editId) => void store.saveTask(payload, editId)}
-        onClose={() => setTaskModalOpen(false)}
+        onClose={handleCloseTaskModal}
       />
 
       {/* Destructive Action Confirmation */}
@@ -647,7 +884,7 @@ function BookAppShell() {
         }
         confirmLabel="Remove"
         onConfirm={handleConfirmDelete}
-        onCancel={() => setPendingDelete(null)}
+        onCancel={handleCancelDelete}
       />
       <OfflineIndicator />
       </div>

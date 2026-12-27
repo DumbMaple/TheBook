@@ -374,3 +374,23 @@ export function getWeekDays(anchorISO: string): Array<{ iso: string; day: number
   }
   return result;
 }
+
+export interface FiveColDayCell {
+  iso: string;
+  day: number;
+  label: string; // "01" .. "31"
+}
+
+export function getFiveColumnMonthDays(year: number, monthIndex: number): FiveColDayCell[] {
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const cells: FiveColDayCell[] = [];
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dt = new Date(year, monthIndex, d);
+    cells.push({
+      iso: formatISODate(dt),
+      day: d,
+      label: String(d).padStart(2, '0'),
+    });
+  }
+  return cells;
+}

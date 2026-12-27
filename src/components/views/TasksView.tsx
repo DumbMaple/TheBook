@@ -23,16 +23,18 @@ import { MoonStarsDoodle } from '../Doodles';
 import { ScrollReveal } from '../MotionPrimitives';
 
 function priorityDot(p: Priority) {
-  if (p === 'high') return 'bg-red-500';
-  if (p === 'medium') return 'bg-yellow-400';
-  return 'bg-green-500';
+  if (p === 'high') return 'bg-[#c45c52] dark:bg-[#d9786f]';
+  if (p === 'medium') return 'bg-[var(--accent-sage)]';
+  return 'bg-[#4f8a6b] dark:bg-[#6cb08c]';
 }
 
-function priorityCardClass(p: Priority, completed: boolean) {
-  if (completed) return 'border-[var(--border-hairline)] bg-[var(--bg-paper-soft)]/45 opacity-70';
-  if (p === 'high') return 'task-priority-high';
-  if (p === 'medium') return 'task-priority-medium';
-  return 'task-priority-low';
+function priorityCardClass(p: Priority, completed: boolean, isOverdue: boolean) {
+  if (completed) {
+    return 'border-[var(--border-hairline)] bg-[var(--bg-paper-soft)]/65 opacity-65';
+  }
+  const base =
+    p === 'high' ? 'task-priority-high' : p === 'medium' ? 'task-priority-medium' : 'task-priority-low';
+  return isOverdue ? `${base} border-[#c97a70]/50` : base;
 }
 
 export function TasksView({
@@ -112,11 +114,11 @@ export function TasksView({
   ];
 
   return (
-    <div className="space-y-8 pb-16">
+    <div className="space-y-6 sm:space-y-8 pb-6 sm:pb-16">
       <ScrollReveal>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-4xl font-medium tracking-tight text-[var(--text-primary)]">
+            <h1 className="text-[28px] sm:text-4xl font-medium tracking-tight text-[var(--text-primary)] leading-[1.12]">
               My tasks
             </h1>
           </div>
@@ -124,7 +126,7 @@ export function TasksView({
             <button
               type="button"
               onClick={onOpenNewTask}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent-olive)] px-5 py-2.5 text-sm font-medium text-white dark:text-[#090909] transition-transform hover:-translate-y-0.5 whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[var(--accent-olive)] px-5 py-2.5 text-sm font-medium text-white dark:text-[#090909] transition-transform hover:-translate-y-0.5 whitespace-nowrap shrink-0"
             >
               <Plus className="h-4 w-4" />
               New task
@@ -148,7 +150,7 @@ export function TasksView({
               role="tab"
               aria-selected={isActive}
               onClick={() => setActiveTab(tab.id)}
-              className={`relative px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
+              className={`relative min-h-[44px] px-3.5 sm:px-4 py-2 text-[14px] sm:text-sm font-medium transition-colors whitespace-nowrap ${
                 isActive
                   ? 'text-[var(--text-primary)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -224,8 +226,8 @@ export function TasksView({
                         </p>
                       </div>
 
-                      <div className="flex items-center justify-between gap-4 sm:justify-end">
-                        <div className="flex items-center gap-1.5" aria-label={`Past 7 days for ${habit.name}`}>
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+                        <div className="flex flex-wrap items-center gap-1.5" aria-label={`Past 7 days for ${habit.name}`}>
                           {last7Days.map((dayIso) => {
                             const checked = habit.completedDates.includes(dayIso);
                             const label = dayIso.slice(8);
@@ -235,7 +237,7 @@ export function TasksView({
                                 type="button"
                                 onClick={() => onToggleHabitToday(habit.id, dayIso)}
                                 aria-label={`Toggle ${habit.name} for ${dayIso}`}
-                                className={`flex h-7 w-7 items-center justify-center rounded-lg border font-mono text-xs tabular-nums transition-colors ${
+                                className={`flex h-9 w-9 sm:h-7 sm:w-7 items-center justify-center rounded-lg border font-mono text-[12px] tabular-nums transition-colors ${
                                   checked
                                     ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-white dark:text-[#090909]'
                                     : dayIso === today
@@ -253,7 +255,7 @@ export function TasksView({
                           type="button"
                           onClick={() => onDeleteHabit(habit)}
                           aria-label={`Delete habit "${habit.name}"`}
-                          className="rounded-lg p-2 text-[var(--text-muted)] hover:bg-red-500/15 hover:text-red-400"
+                          className="self-end sm:self-auto flex h-10 w-10 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[#c45c52]/12 hover:text-[#c45c52] dark:hover:text-[#e08b7e]"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -351,34 +353,39 @@ export function TasksView({
                     viewport={{ once: true, amount: 'some' }}
                     whileHover={{ x: 4 }}
                     transition={{ duration: 0.2 }}
-                    className={`paper-card flex items-center gap-4 rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 ${priorityCardClass(
+                    className={`paper-card flex items-center gap-2.5 sm:gap-4 rounded-2xl px-3 py-3 sm:px-5 sm:py-4 ${priorityCardClass(
                       task.priority,
                       task.completed,
+                      isOverdue,
                     )}`}
                   >
                     <button
                       type="button"
                       onClick={() => onToggleTask(task.id)}
                       aria-label={task.completed ? `Mark "${task.title}" incomplete` : `Complete "${task.title}"`}
-                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
-                        task.completed
-                          ? 'border-[var(--accent-olive)] bg-[var(--accent-olive)] text-white dark:text-[#090909]'
-                          : 'border-[var(--border-strong)] bg-transparent hover:border-[var(--text-primary)]'
-                      }`}
+                      className="flex h-11 w-11 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-xl -ml-1 sm:ml-0"
                     >
-                      {task.completed && <Check className="h-3.5 w-3.5" strokeWidth={2.5} />}
+                      <span
+                        className={`flex h-5 w-5 items-center justify-center rounded-md border transition-colors ${
+                          task.completed
+                            ? 'border-[var(--accent-olive)] bg-[var(--accent-olive)] text-white dark:text-[#090909]'
+                            : 'border-[var(--border-strong)] bg-transparent hover:border-[var(--text-primary)]'
+                        }`}
+                      >
+                        {task.completed && <Check className="h-3.5 w-3.5" strokeWidth={2.5} />}
+                      </span>
                     </button>
 
                     <span
                       aria-hidden="true"
-                      className={`h-3 w-3 shrink-0 rounded-full ${priorityDot(task.priority)} ${
+                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${priorityDot(task.priority)} ${
                         task.completed ? 'opacity-40' : ''
                       }`}
                     />
 
                     <div className="min-w-0 flex-1">
                       <h3
-                        className={`font-sans text-base font-medium leading-snug truncate ${
+                        className={`font-sans text-[15px] sm:text-base font-medium leading-snug break-words ${
                           task.completed
                             ? 'line-through text-[var(--text-muted)]'
                             : 'text-[var(--text-primary)]'
@@ -386,12 +393,18 @@ export function TasksView({
                       >
                         {task.title}
                       </h3>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11px] text-[var(--text-muted)]">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[12px] text-[var(--text-muted)]">
                         <span>{task.category}</span>
+                        {!task.completed && task.priority === 'high' && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#c45c52] dark:text-[#e08b7e]">High</span>
+                          </>
+                        )}
                         {task.dueDate && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className={`tabular-nums ${isOverdue ? 'text-red-400 font-medium' : ''}`}>
+                            <span className={`tabular-nums ${isOverdue ? 'text-[#c45c52] dark:text-[#e08b7e] font-medium' : ''}`}>
                               {isOverdue ? 'Overdue · ' : ''}
                               {formatShortDate(task.dueDate)}
                               {task.dueTime ? ` ${task.dueTime}` : ''}
@@ -410,12 +423,12 @@ export function TasksView({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center shrink-0">
                       <button
                         type="button"
                         onClick={() => onEditTask(task)}
                         aria-label={`Edit "${task.title}"`}
-                        className="rounded-lg p-2 text-[var(--text-muted)] hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)]"
+                        className="flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)]"
                       >
                         <Edit3 className="h-4 w-4" />
                       </button>
@@ -423,7 +436,7 @@ export function TasksView({
                         type="button"
                         onClick={() => onDeleteTask(task)}
                         aria-label={`Delete "${task.title}"`}
-                        className="rounded-lg p-2 text-[var(--text-muted)] hover:bg-red-500/15 hover:text-red-400"
+                        className="flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[#c45c52]/12 hover:text-[#c45c52] dark:hover:text-[#e08b7e]"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>

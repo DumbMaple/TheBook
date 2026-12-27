@@ -20,20 +20,20 @@ const PRIORITY_OPTIONS: Array<{ value: Priority; label: string; dot: string; act
   {
     value: 'high',
     label: 'High',
-    dot: 'bg-red-500',
-    activeRing: 'border-red-500/70 bg-red-500/15 text-red-700 dark:text-red-300',
+    dot: 'bg-[#c45c52] dark:bg-[#d9786f]',
+    activeRing: 'border-[#c45c52]/70 bg-[#c45c52]/10 text-[#9b3d35] dark:border-[#d9786f]/65 dark:bg-[#d9786f]/12 dark:text-[#f0b4ae]',
   },
   {
     value: 'medium',
     label: 'Medium',
-    dot: 'bg-yellow-400',
-    activeRing: 'border-yellow-500/70 bg-yellow-400/18 text-yellow-800 dark:text-yellow-200',
+    dot: 'bg-[var(--accent-sage)]',
+    activeRing: 'border-[var(--accent-sage)] bg-[var(--accent-olive-soft)] text-[var(--text-primary)]',
   },
   {
     value: 'low',
     label: 'Low',
-    dot: 'bg-green-500',
-    activeRing: 'border-green-500/70 bg-green-500/15 text-green-800 dark:text-green-300',
+    dot: 'bg-[#4f8a6b] dark:bg-[#6cb08c]',
+    activeRing: 'border-[#4f8a6b]/70 bg-[#4f8a6b]/10 text-[#2e6347] dark:border-[#6cb08c]/65 dark:bg-[#6cb08c]/12 dark:text-[#b2dec5]',
   },
 ];
 
@@ -153,7 +153,7 @@ export function TaskModal({
                     if (error) setError('');
                   }}
                   placeholder="e.g., Finish slides before 5"
-                  className="mt-2 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] px-4 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-olive)] focus:outline-none"
+                  className="mt-2 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] px-4 py-2.5 text-[16px] sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-olive)] focus:outline-none"
                   autoFocus
                 />
                 {error && <p className="mt-1.5 text-xs text-red-400">{error}</p>}
@@ -173,7 +173,7 @@ export function TaskModal({
                         type="button"
                         onClick={() => setPriority(opt.value)}
                         aria-pressed={selected}
-                        className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium transition-all ${
+                        className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium transition-all ${
                           selected
                             ? opt.activeRing
                             : 'border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
@@ -256,13 +256,13 @@ export function TaskModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded-xl border border-[var(--border-strong)] px-4 py-2 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)] whitespace-nowrap"
+                  className="min-h-[44px] rounded-xl border border-[var(--border-strong)] px-4 py-2 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)] whitespace-nowrap"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[var(--accent-olive)] px-5 py-2 text-sm font-medium text-white dark:text-[#090909] transition-opacity hover:opacity-90 whitespace-nowrap"
+                  className="min-h-[44px] rounded-xl bg-[var(--accent-olive)] px-5 py-2 text-sm font-medium text-white dark:text-[#090909] transition-opacity hover:opacity-90 whitespace-nowrap"
                 >
                   {editingTask ? 'Save' : 'Add task'}
                 </button>

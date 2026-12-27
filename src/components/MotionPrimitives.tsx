@@ -1,7 +1,24 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, useScroll, useSpring, useTransform } from 'framer-motion';
 
 export const PAPER_EASE = [0.22, 1, 0.36, 1] as const;
+
+function useIsDesktop(): boolean {
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  return isDesktop;
+}
 
 /** Sleek scroll progress line pinned across the very top of the viewport. */
 export function ScrollProgressBar() {
@@ -38,6 +55,7 @@ export function ScrollReveal({
   delay?: number;
   y?: number;
 }) {
+  const isDesktop = useIsDesktop();
   const ref = useRef<HTMLDivElement | null>(null);
   const { scrollYProgress } = useScroll({
     target: ref,
@@ -46,6 +64,14 @@ export function ScrollReveal({
 
   const shiftY = useTransform(scrollYProgress, [0, 0.28, 0.76, 1], [y, 0, 0, -Math.round(y * 0.35)]);
   const opacity = useTransform(scrollYProgress, [0, 0.12, 0.9, 1], [0.78, 1, 1, 0.92]);
+
+  if (!isDesktop) {
+    return (
+      <div id={id} ref={ref} className={className}>
+        {children}
+      </div>
+    );
+  }
 
   return (
     <div id={id} ref={ref} className={className}>
@@ -65,6 +91,7 @@ export function ScrollReveal({
 /**
  * Smooth scroll-linked parallax drift measuring an outer un-transformed wrapper
  * to prevent transform-feedback jitter during scroll.
+ * Disabled below md (768px) so stacked mobile cards never compress or overlap.
  */
 export function ParallaxShift({
   children,
@@ -79,6 +106,7 @@ export function ParallaxShift({
   xOffset?: number;
   rotateRange?: number;
 }) {
+  const isDesktop = useIsDesktop();
   const ref = useRef<HTMLDivElement | null>(null);
   const { scrollYProgress } = useScroll({
     target: ref,
@@ -87,6 +115,14 @@ export function ParallaxShift({
   const y = useTransform(scrollYProgress, [0, 1], [offset, -offset]);
   const x = useTransform(scrollYProgress, [0, 1], [-xOffset, xOffset]);
   const rotate = useTransform(scrollYProgress, [0, 1], [-rotateRange, rotateRange]);
+
+  if (!isDesktop) {
+    return (
+      <div ref={ref} className={className}>
+        {children}
+      </div>
+    );
+  }
 
   return (
     <div ref={ref} className={className}>

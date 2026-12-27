@@ -154,13 +154,17 @@ export function useBookStore() {
     setAuthView(next);
   }, []);
 
-  // Sync dark mode class on <html>
+  // Sync dark mode class on <html> and dynamic PWA theme-color meta tag
   useEffect(() => {
     const root = document.documentElement;
     if (profile.theme === 'dark') {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
+    }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', profile.theme === 'dark' ? '#0d1016' : '#f2f5fa');
     }
     safeWrite(KEYS.theme, profile.theme);
   }, [profile.theme]);
