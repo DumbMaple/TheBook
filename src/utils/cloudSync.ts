@@ -11,46 +11,14 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import {
-  deleteObject,
-  getDownloadURL,
-  ref as storageRef,
-  uploadBytes,
-} from 'firebase/storage';
-import { db, storage } from '../lib/firebase';
-import type { MoodName, SpotifyAlarm, ZenSession } from '../types';
-import {
-  listVoiceDiaryEntries,
-  type VoiceDiaryEntry,
-} from './voiceDiaryDb';
+import { db } from '../lib/firebase';
+import type { SpotifyAlarm, ZenSession } from '../types';
 
 export type CloudSyncState = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
-
-export interface CloudVoiceDiaryRecord {
-  id: string;
-  title: string;
-  mood: MoodName;
-  durationSec: number;
-  mimeType: string;
-  storagePath: string;
-  downloadUrl: string;
-  entryDate: string;
-  createdAt: string;
-  localOnly?: boolean;
-}
 
 const CALENDAR_NOTES_PREFIX = 'the_book_calendar_notes_v1_';
 const ZEN_SESSIONS_KEY = 'the_book_zen_sessions_v1';
 const SPOTIFY_ALARMS_KEY = 'the_book_spotify_alarms_v1';
-
-function extForMime(mimeType: string): string {
-  const m = mimeType.toLowerCase();
-  if (m.includes('mp4') || m.includes('m4a')) return 'm4a';
-  if (m.includes('ogg')) return 'ogg';
-  if (m.includes('wav')) return 'wav';
-  if (m.includes('mpeg') || m.includes('mp3')) return 'mp3';
-  return 'webm';
-}
 
 function isOfflineError(err: unknown): boolean {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
@@ -174,138 +142,7 @@ export async function saveCalendarNoteCloud(
 }
 
 // ============================================================================
-// 2. Voice Diary (Firebase Storage audio + Firestore metadata)
-// ============================================================================
-
-export function subscribeVoiceDiaryCloud(
-  uid: string,
-  onData: (records: CloudVoiceDiaryRecord[]) => void,
-  onStatus: (state: CloudSyncState, message?: string) => void,
-): () => void {
-  onStatus('syncing');
-  const q = query(
-    collection(db, 'users', uid, 'voiceDiaryEntries'),
-    where('ownerId', '==', uid),
-    limit(100),
-  );
-
-  return onSnapshot(
-    q,
-    (snap) => {
-      const rows: CloudVoiceDiaryRecord[] = snap.docs.map((d) => {
-        const data = d.data();
-        const created = data.createdAt;
-        const createdIso =
-          created && typeof created.toDate === 'function'
-            ? created.toDate().toISOString()
-            : typeof created === 'string'
-              ? created
-              : new Date().toISOString();
-        return {
-          id: d.id,
-          title: String(data.title || 'Voice reflection'),
-          mood: (data.mood || 'Calm') as MoodName,
-          durationSec: Number(data.durationSec) || 0,
-          mimeType: String(data.mimeType || 'audio/webm'),
-          storagePath: String(data.storagePath || ''),
-          downloadUrl: String(data.downloadUrl || ''),
-          entryDate: String(data.entryDate || ''),
-          createdAt: createdIso,
-        };
-      });
-      rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      onData(rows);
-      onStatus('synced');
-    },
-    (err) => {
-      if (isOfflineError(err)) {
-        onStatus('offline', 'Offline');
-      } else if (isPermissionError(err)) {
-        onStatus('error', 'Deploy updated Firestore & Storage rules to sync voice recordings.');
-      } else {
-        onStatus('error', 'Sync paused');
-      }
-    },
-  );
-}
-
-export async function uploadVoiceDiaryCloud(
-  uid: string,
-  entry: VoiceDiaryEntry,
-): Promise<CloudVoiceDiaryRecord> {
-  const docId = safeDocId(entry.id);
-  const ext = extForMime(entry.mimeType);
-  const storagePath = `users/${uid}/voiceDiary/${docId}.${ext}`;
-  const fileRef = storageRef(storage, storagePath);
-
-  await uploadBytes(fileRef, entry.blob, {
-    contentType: entry.mimeType || 'audio/webm',
-  });
-  const downloadUrl = await getDownloadURL(fileRef);
-
-  const metaRef = doc(db, 'users', uid, 'voiceDiaryEntries', docId);
-  await setDoc(metaRef, {
-    ownerId: uid,
-    title: entry.title.slice(0, 140),
-    mood: entry.mood,
-    durationSec: Math.max(0, Math.min(1800, Math.round(entry.durationSec))),
-    mimeType: entry.mimeType.slice(0, 60),
-    storagePath,
-    downloadUrl,
-    entryDate: entry.entryDate,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-
-  return {
-    id: docId,
-    title: entry.title,
-    mood: entry.mood,
-    durationSec: entry.durationSec,
-    mimeType: entry.mimeType,
-    storagePath,
-    downloadUrl,
-    entryDate: entry.entryDate,
-    createdAt: entry.createdAt,
-  };
-}
-
-export async function migrateLocalVoiceDiaryToCloud(uid: string): Promise<number> {
-  const localRows = await listVoiceDiaryEntries().catch(() => []);
-  if (localRows.length === 0) return 0;
-
-  let migrated = 0;
-  for (const row of localRows) {
-    const docId = safeDocId(row.id);
-    try {
-      const snap = await getDoc(doc(db, 'users', uid, 'voiceDiaryEntries', docId));
-      if (snap.exists()) continue; // Idempotent — never duplicate
-      await uploadVoiceDiaryCloud(uid, row);
-      migrated += 1;
-    } catch {
-      // Stop attempting remaining migrations on permission/offline error; local data stays intact
-      break;
-    }
-  }
-  return migrated;
-}
-
-export async function deleteVoiceDiaryCloud(
-  uid: string,
-  record: Pick<CloudVoiceDiaryRecord, 'id' | 'storagePath'>,
-): Promise<void> {
-  await deleteDoc(doc(db, 'users', uid, 'voiceDiaryEntries', safeDocId(record.id)));
-  if (record.storagePath) {
-    try {
-      await deleteObject(storageRef(storage, record.storagePath));
-    } catch {
-      // Missing blob should not block metadata deletion
-    }
-  }
-}
-
-// ============================================================================
-// 3. Zen Mode Sessions (Firestore: users/{uid}/zenSessions/{id})
+// 2. Zen Mode Sessions (Firestore: users/{uid}/zenSessions/{id})
 // ============================================================================
 
 export function subscribeZenSessionsCloud(
@@ -432,6 +269,8 @@ export function subscribeSpotifyAlarmsCloud(
         await setDoc(ref, {
           ownerId: uid,
           time: String(a.time || '07:30').slice(0, 10),
+          ...(a.label ? { label: String(a.label).slice(0, 60) } : {}),
+          ...(a.repeat ? { repeat: a.repeat } : {}),
           trackId: String(a.trackId || '').slice(0, 100),
           trackName: String(a.trackName || '').slice(0, 140),
           artist: String(a.artist || '').slice(0, 140),
@@ -469,6 +308,10 @@ export function subscribeSpotifyAlarmsCloud(
         return {
           id: d.id,
           time: String(data.time || '07:30'),
+          ...(typeof data.label === 'string' && data.label ? { label: data.label } : {}),
+          ...(data.repeat === 'once' || data.repeat === 'daily' || data.repeat === 'weekdays'
+            ? { repeat: data.repeat }
+            : {}),
           trackId: String(data.trackId || ''),
           trackName: String(data.trackName || ''),
           artist: String(data.artist || ''),
@@ -501,6 +344,8 @@ export async function saveSpotifyAlarmCloud(uid: string, alarm: SpotifyAlarm): P
   await setDoc(ref, {
     ownerId: uid,
     time: alarm.time.slice(0, 10),
+    ...(alarm.label ? { label: alarm.label.slice(0, 60) } : {}),
+    ...(alarm.repeat ? { repeat: alarm.repeat } : {}),
     trackId: alarm.trackId.slice(0, 100),
     trackName: alarm.trackName.slice(0, 140),
     artist: alarm.artist.slice(0, 140),

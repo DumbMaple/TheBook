@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Camera,
@@ -6,6 +6,7 @@ import {
   Lock,
   MessageCircle,
   Mic,
+  MicOff,
   Search,
   Trash2,
 } from 'lucide-react';
@@ -16,24 +17,29 @@ import {
   MOOD_LIST,
   todayISO,
 } from '../../utils/planner';
-import {
-  deleteVoiceDiaryEntry,
-  listVoiceDiaryEntries,
-  saveVoiceDiaryEntry,
-  type VoiceDiaryEntry,
-} from '../../utils/voiceDiaryDb';
-import {
-  deleteVoiceDiaryCloud,
-  migrateLocalVoiceDiaryToCloud,
-  subscribeVoiceDiaryCloud,
-  uploadVoiceDiaryCloud,
-  type CloudSyncState,
-  type CloudVoiceDiaryRecord,
-} from '../../utils/cloudSync';
 import { OpenBookDoodle, StarDoodle } from '../Doodles';
 import { MoodInPixels } from '../MoodInPixels';
 import { ScrollReveal } from '../MotionPrimitives';
-import { formatDuration, VoiceRecorder, type RecordedAudio } from '../VoiceRecorder';
+
+type BrowserSpeechRecognition = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((ev: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+function getSpeechRecognitionCtor(): (new () => BrowserSpeechRecognition) | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    SpeechRecognition?: new () => BrowserSpeechRecognition;
+    webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
 
 const DRAFT_KEY = 'the_book_diary_draft_v1';
 
@@ -72,7 +78,6 @@ function resizeImageToDataUrl(file: File, maxDim = 900): Promise<string> {
 }
 
 export function DiaryView({
-  uid,
   entries,
   memories,
   companionName,
@@ -105,150 +110,96 @@ export function DiaryView({
   const [memoryCaption, setMemoryCaption] = useState('');
   const [memoryError, setMemoryError] = useState('');
 
-  // Voice Diary state (cloud-synced via Firebase Storage + Firestore with safe local migration)
-  const [entryFormat, setEntryFormat] = useState<'text' | 'voice'>('text');
-  const [voiceTitle, setVoiceTitle] = useState('');
-  const [cloudVoiceEntries, setCloudVoiceEntries] = useState<CloudVoiceDiaryRecord[]>([]);
-  const [localVoiceEntries, setLocalVoiceEntries] = useState<Array<VoiceDiaryEntry & { objectUrl: string }>>([]);
-  const [voiceSyncState, setVoiceSyncState] = useState<CloudSyncState>('idle');
-  const [voiceSyncMsg, setVoiceSyncMsg] = useState('');
-  const [voiceError, setVoiceError] = useState('');
-  const [voiceSaving, setVoiceSaving] = useState(false);
-
-  const loadLocalVoiceEntries = async () => {
-    try {
-      const rows = await listVoiceDiaryEntries();
-      setLocalVoiceEntries((prev) => {
-        prev.forEach((p) => URL.revokeObjectURL(p.objectUrl));
-        return rows.map((r) => ({ ...r, objectUrl: URL.createObjectURL(r.blob) }));
-      });
-    } catch {
-      // Non-fatal fallback
-    }
-  };
+  // Optional native browser speech-to-text for Text Diary (always editable before saving)
+  const speechSupported = useMemo(() => Boolean(getSpeechRecognitionCtor()), []);
+  const [listening, setListening] = useState(false);
+  const [interimText, setInterimText] = useState('');
+  const [speechNotice, setSpeechNotice] = useState('');
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
 
   useEffect(() => {
-    void loadLocalVoiceEntries();
     return () => {
-      setLocalVoiceEntries((prev) => {
-        prev.forEach((p) => URL.revokeObjectURL(p.objectUrl));
-        return [];
-      });
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore cleanup errors
+      }
     };
   }, []);
 
-  useEffect(() => {
-    if (!uid) {
-      setCloudVoiceEntries([]);
-      setVoiceSyncState('idle');
-      return;
-    }
-    void migrateLocalVoiceDiaryToCloud(uid);
-    const unsub = subscribeVoiceDiaryCloud(
-      uid,
-      (rows) => setCloudVoiceEntries(rows),
-      (state, msg) => {
-        setVoiceSyncState(state);
-        setVoiceSyncMsg(msg || '');
-      },
-    );
-    return unsub;
-  }, [uid]);
-
-  // Merge cloud entries + any un-migrated local entries without duplicates
-  const displayedVoiceEntries = useMemo(() => {
-    const cloudIds = new Set(cloudVoiceEntries.map((c) => c.id));
-    const merged: Array<{
-      id: string;
-      title: string;
-      mood: MoodName;
-      durationSec: number;
-      entryDate: string;
-      createdAt: string;
-      audioSrc: string;
-      storagePath: string;
-      isCloud: boolean;
-    }> = cloudVoiceEntries.map((c) => ({
-      id: c.id,
-      title: c.title,
-      mood: c.mood,
-      durationSec: c.durationSec,
-      entryDate: c.entryDate,
-      createdAt: c.createdAt,
-      audioSrc: c.downloadUrl,
-      storagePath: c.storagePath,
-      isCloud: true,
-    }));
-
-    for (const l of localVoiceEntries) {
-      if (cloudIds.has(l.id)) continue;
-      merged.push({
-        id: l.id,
-        title: l.title,
-        mood: l.mood,
-        durationSec: l.durationSec,
-        entryDate: l.entryDate,
-        createdAt: l.createdAt,
-        audioSrc: l.objectUrl,
-        storagePath: '',
-        isCloud: false,
-      });
-    }
-    merged.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    return merged;
-  }, [cloudVoiceEntries, localVoiceEntries]);
-
-  const handleSaveVoice = async (audio: RecordedAudio) => {
-    setVoiceError('');
-    setVoiceSaving(true);
-    const entry: VoiceDiaryEntry = {
-      id: `vd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
-      title: voiceTitle.trim().slice(0, 120) || 'Voice reflection',
-      mood,
-      durationSec: audio.durationSec,
-      mimeType: audio.mimeType,
-      entryDate: todayISO(),
-      createdAt: new Date().toISOString(),
-      blob: audio.blob,
-    };
-
+  const stopDictation = () => {
     try {
-      // Keep local backup intact so recordings are never lost offline
-      await saveVoiceDiaryEntry(entry);
-      await loadLocalVoiceEntries();
-      if (uid) {
-        setVoiceSyncState('syncing');
-        await uploadVoiceDiaryCloud(uid, entry);
-        setVoiceSyncState('synced');
-        setVoiceSyncMsg('');
-      }
-      setVoiceTitle('');
-    } catch (err) {
-      setVoiceSyncState('error');
-      setVoiceError(
-        err instanceof Error
-          ? err.message
-          : 'Saved on this device, but cloud sync could not complete.',
-      );
-    } finally {
-      setVoiceSaving(false);
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore stop errors
     }
+    recognitionRef.current = null;
+    setListening(false);
+    setInterimText('');
   };
 
-  const handleDeleteVoice = async (item: { id: string; storagePath: string; isCloud: boolean }) => {
-    setVoiceError('');
+  const toggleDictation = () => {
+    if (listening) {
+      stopDictation();
+      return;
+    }
+    setSpeechNotice('');
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      setSpeechNotice('Speech-to-text isn’t supported in this browser. Type normally or use your keyboard’s mic.');
+      return;
+    }
     try {
-      await deleteVoiceDiaryEntry(item.id).catch(() => {});
-      setLocalVoiceEntries((prev) => {
-        const target = prev.find((p) => p.id === item.id);
-        if (target) URL.revokeObjectURL(target.objectUrl);
-        return prev.filter((p) => p.id !== item.id);
-      });
-      if (uid && item.isCloud) {
-        await deleteVoiceDiaryCloud(uid, { id: item.id, storagePath: item.storagePath });
-      }
+      const rec = new Ctor();
+      rec.lang = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US';
+      rec.continuous = true;
+      rec.interimResults = true;
+
+      rec.onresult = (event) => {
+        let finalChunk = '';
+        let interimChunk = '';
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const res = event.results[i];
+          const text = String(res?.[0]?.transcript || '');
+          if (res?.isFinal) finalChunk += text;
+          else interimChunk += text;
+        }
+        if (finalChunk.trim()) {
+          setBody((prev) => {
+            const sep = prev && !/\s$/.test(prev) ? ' ' : '';
+            return `${prev}${sep}${finalChunk.trim()}`;
+          });
+          if (formError) setFormError('');
+        }
+        setInterimText(interimChunk.trim());
+      };
+
+      rec.onerror = (event) => {
+        const code = event?.error || '';
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          setSpeechNotice('Microphone permission was denied. Allow mic access in your browser settings or type normally.');
+        } else if (code === 'no-speech') {
+          setSpeechNotice('No speech detected. Try again or type normally.');
+        } else if (code === 'network') {
+          setSpeechNotice('Speech recognition needs a stable connection. You can keep typing normally.');
+        } else if (code && code !== 'aborted') {
+          setSpeechNotice('Could not start voice typing right now. You can type normally.');
+        }
+        stopDictation();
+      };
+
+      rec.onend = () => {
+        recognitionRef.current = null;
+        setListening(false);
+        setInterimText('');
+      };
+
+      recognitionRef.current = rec;
+      rec.start();
+      setListening(true);
     } catch {
-      setVoiceError('Could not remove voice entry.');
+      setSpeechNotice('Could not start voice typing in this browser. You can type normally.');
+      stopDictation();
     }
   };
 
@@ -452,162 +403,6 @@ export function DiaryView({
       {subTab === 'journal' && (
         <div className="space-y-5">
           {/* TEXT | VOICE mode toggle inside Journal tab */}
-          <div className="inline-flex rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper)] p-1 min-h-[42px]" role="tablist" aria-label="Journal entry format">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={entryFormat === 'text'}
-              onClick={() => setEntryFormat('text')}
-              className={`min-h-[34px] rounded-lg px-4 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                entryFormat === 'text'
-                  ? 'bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              TEXT
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={entryFormat === 'voice'}
-              onClick={() => setEntryFormat('voice')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                entryFormat === 'voice'
-                  ? 'bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <Mic className="h-3.5 w-3.5" />
-              VOICE
-            </button>
-          </div>
-
-          {entryFormat === 'voice' ? (
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-              <div className="lg:col-span-7 paper-card rounded-2xl p-5 sm:p-8 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-serif text-2xl font-medium text-[var(--text-primary)]">
-                    Voice Diary
-                  </h2>
-                  {uid && voiceSyncState !== 'idle' && (
-                    <span className="font-mono text-[12px] text-[var(--accent-sage)]">
-                      {voiceSaving
-                        ? 'Uploading...'
-                        : voiceSyncState === 'syncing'
-                          ? 'Syncing...'
-                          : voiceSyncState === 'synced'
-                            ? 'Synced'
-                            : voiceSyncState === 'offline'
-                              ? 'Offline'
-                              : voiceSyncMsg || 'Sync paused'}
-                    </span>
-                  )}
-                </div>
-
-                {voiceError && (
-                  <p role="alert" className="rounded-xl border border-[#c97a70]/50 bg-[#fdf0ee] px-3.5 py-2 text-xs text-[#8f2d23] dark:border-[#e08b7e]/45 dark:bg-[#2a1514]/88 dark:text-[#f4b9b0]">
-                    {voiceError}
-                  </p>
-                )}
-
-                <div>
-                  <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-muted)]">Mood</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {MOOD_LIST.map((m) => {
-                      const active = mood === m.name || getMoodMeta(mood).name === m.name;
-                      return (
-                        <button
-                          key={m.name}
-                          type="button"
-                          onClick={() => setMood(m.name)}
-                          className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs transition-colors whitespace-nowrap ${
-                            active
-                              ? 'border-[var(--text-primary)] bg-[var(--accent-olive-soft)] font-medium text-[var(--text-primary)]'
-                              : 'border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
-                          }`}
-                        >
-                          <span
-                            className="h-3 w-3 shrink-0 rounded-[3px] border border-black/20"
-                            style={{ backgroundColor: m.color }}
-                            aria-hidden="true"
-                          />
-                          {m.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <input
-                  type="text"
-                  value={voiceTitle}
-                  onChange={(e) => setVoiceTitle(e.target.value)}
-                  placeholder="Optional title (e.g., Late-night thoughts)"
-                  aria-label="Voice diary title"
-                  className="w-full border-b border-[var(--border-hairline)] bg-transparent pb-2 font-serif text-2xl text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 focus:border-[var(--accent-olive)] focus:outline-none"
-                />
-
-                <VoiceRecorder
-                  maxDurationSec={300}
-                  busy={voiceSaving}
-                  actionLabel="Save voice entry"
-                  onConfirm={handleSaveVoice}
-                />
-              </div>
-
-              <div className="lg:col-span-5 paper-card rounded-2xl p-5 sm:p-6 space-y-4">
-                <h3 className="font-serif text-xl font-medium text-[var(--text-primary)]">
-                  Saved recordings ({displayedVoiceEntries.length})
-                </h3>
-                {displayedVoiceEntries.length === 0 ? (
-                  <p className="py-6 text-sm text-[var(--text-muted)]">
-                    No voice reflections yet.
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    {displayedVoiceEntries.map((ve) => {
-                      const meta = getMoodMeta(ve.mood);
-                      return (
-                        <div
-                          key={ve.id}
-                          className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] p-3.5 space-y-2.5"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="text-[14px] font-medium text-[var(--text-primary)] truncate">
-                                {ve.title}
-                              </p>
-                              <p className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)] flex items-center gap-1.5 tabular-nums">
-                                <span
-                                  className="inline-block h-2.5 w-2.5 rounded-[2px] border border-black/20"
-                                  style={{ backgroundColor: meta.color }}
-                                  aria-hidden="true"
-                                />
-                                <span>{meta.label}</span>
-                                <span aria-hidden="true">·</span>
-                                <span>{formatShortDate(ve.entryDate)}</span>
-                                <span aria-hidden="true">·</span>
-                                <span>{formatDuration(ve.durationSec)}</span>
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteVoice(ve)}
-                              aria-label={`Delete voice entry "${ve.title}"`}
-                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[#c45c52]/12 hover:text-[#c45c52]"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                          <audio src={ve.audioSrc} controls className="w-full h-9" />
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
           <ScrollReveal className="lg:col-span-7">
             <form onSubmit={handleSave} className="paper-card rounded-2xl p-6 sm:p-8 space-y-5">
@@ -676,7 +471,35 @@ export function DiaryView({
                 className="w-full border-b border-[var(--border-hairline)] bg-transparent pb-2 font-serif text-2xl text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 focus:border-[var(--accent-olive)] focus:outline-none"
               />
 
-              <div>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                    Your page
+                  </span>
+                  <button
+                    type="button"
+                    onClick={toggleDictation}
+                    aria-pressed={listening}
+                    aria-label={listening ? 'Stop voice typing' : 'Speak into text diary'}
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-medium transition-colors ${
+                      listening
+                        ? 'border-[var(--accent-sage)] bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {listening ? (
+                      <>
+                        <MicOff className="h-3.5 w-3.5" />
+                        <span>Listening… Stop</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="h-3.5 w-3.5" />
+                        <span>{speechSupported ? 'Dictate' : 'Voice typing'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
                 <textarea
                   value={body}
                   onChange={(e) => {
@@ -687,13 +510,19 @@ export function DiaryView({
                   placeholder={
                     mode === 'quick'
                       ? 'Sum up today in one line...'
-                      : 'Write freely — this space is yours.'
+                      : 'Write freely — or tap Dictate to turn your voice into editable text.'
                   }
                   aria-label="Diary entry text"
-                  className={`w-full resize-y rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] px-4 py-3 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-olive)] focus:outline-none ${
-                    mode === 'deep' ? 'lined-paper py-2' : ''
-                  }`}
+                  className="w-full resize-y rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] px-4 py-3.5 text-[16px] sm:text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-olive)] focus:outline-none"
                 />
+                {listening && interimText && (
+                  <p className="rounded-lg bg-[var(--accent-olive-soft)] px-3 py-1.5 text-xs italic text-[var(--accent-sage)]">
+                    {interimText}
+                  </p>
+                )}
+                {speechNotice && (
+                  <p className="text-xs text-[var(--text-muted)]">{speechNotice}</p>
+                )}
                 {formError && <p className="mt-1.5 text-xs text-red-400">{formError}</p>}
               </div>
 
@@ -826,7 +655,6 @@ export function DiaryView({
             )}
           </ScrollReveal>
         </div>
-          )}
         </div>
       )}
 

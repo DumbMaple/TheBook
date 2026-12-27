@@ -7,7 +7,8 @@ export type OverlayId =
   | 'confirm-delete'
   | 'notifications'
   | 'calendar-day'
-  | 'integration-manage';
+  | 'integration-manage'
+  | 'spotify-settings';
 
 interface NavHistoryState {
   tbNav: true;
@@ -38,7 +39,7 @@ function isAuthOrCallbackUrl(): boolean {
 
 function readInitialSection(): NavSection {
   if (typeof window === 'undefined') return 'home';
-  const raw = window.location.hash.replace(/^#/, '').trim() as NavSection;
+  const raw = window.location.hash.replace(/^#/, '').split('?')[0].trim() as NavSection;
   return VALID_SECTIONS.has(raw) ? raw : 'home';
 }
 

@@ -8,6 +8,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { mountIntegrationRoutes } from './server/integrations.ts';
+import { createSpotifyAccessService } from './server/spotifyAccess.ts';
+import { createPushNotificationService } from './server/pushNotifications.ts';
 
 dotenv.config();
 
@@ -19,14 +21,21 @@ const appRoot =
 const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
 
-// Load Firebase project ID from public config JSON (no private secrets)
+// Load Firebase project & database IDs from public config JSON (no private secrets)
 let FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || '';
+let FIREBASE_DATABASE_ID = process.env.FIREBASE_DATABASE_ID || '';
 try {
   const cfgPath = path.resolve(appRoot, 'firebase-applet-config.json');
   if (fs.existsSync(cfgPath)) {
-    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: string };
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+      projectId?: string;
+      firestoreDatabaseId?: string;
+    };
     if (typeof parsed.projectId === 'string' && parsed.projectId.trim()) {
       FIREBASE_PROJECT_ID = parsed.projectId.trim();
+    }
+    if (typeof parsed.firestoreDatabaseId === 'string' && parsed.firestoreDatabaseId.trim()) {
+      FIREBASE_DATABASE_ID = parsed.firestoreDatabaseId.trim();
     }
   }
 } catch {
@@ -173,6 +182,8 @@ function decodeBase64UrlJson<T>(segment: string): T {
 
 interface AuthenticatedRequest extends Request {
   authUid?: string;
+  authEmail?: string;
+  authIdToken?: string;
 }
 
 async function requireVerifiedFirebaseAuth(
@@ -204,6 +215,7 @@ async function requireVerifiedFirebaseAuth(
       sub?: string;
       exp?: number;
       iat?: number;
+      email?: string;
       email_verified?: boolean;
     }>(segments[1]);
 
@@ -251,6 +263,8 @@ async function requireVerifiedFirebaseAuth(
     }
 
     req.authUid = payload.sub;
+    req.authEmail = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : undefined;
+    req.authIdToken = token;
     next();
   } catch {
     res.status(401).json({ error: 'Could not verify your session. Please sign in again.' });
@@ -312,7 +326,15 @@ const otpVerifyLimiter = createRateLimiter(15 * 60 * 1000, 20);
 const aiLimiter = createRateLimiter(60 * 1000, 30);
 const integrationLimiter = createRateLimiter(60 * 1000, 40);
 
-mountIntegrationRoutes(app, requireVerifiedFirebaseAuth, integrationLimiter);
+const pushService = createPushNotificationService(FIREBASE_PROJECT_ID, FIREBASE_DATABASE_ID);
+pushService.mountRoutes(app, requireVerifiedFirebaseAuth, integrationLimiter);
+const spotifyAccessService = createSpotifyAccessService(FIREBASE_PROJECT_ID, FIREBASE_DATABASE_ID, {
+  onNewRequestNotify: pushService.notifyOwnerNewSpotifyRequest,
+});
+spotifyAccessService.mountRoutes(app, requireVerifiedFirebaseAuth, integrationLimiter);
+mountIntegrationRoutes(app, requireVerifiedFirebaseAuth, integrationLimiter, {
+  isSpotifyApproved: spotifyAccessService.isUserApproved,
+});
 
 app.get('/api/health', (_req, res) => {
   res.json({

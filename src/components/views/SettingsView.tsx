@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { Bell, CheckCircle2, Fingerprint, KeyRound, Link2, LogIn, LogOut, Moon, Plus, Sun, Trash2 } from 'lucide-react';
+import { Bell, CheckCircle2, ChevronDown, ChevronUp, Fingerprint, KeyRound, Link2, LogIn, LogOut, Mail, Moon, Plus, Sun, Trash2 } from 'lucide-react';
 import type { ReminderItem, UserProfile } from '../../types';
 import { isPasskeySupported } from '../../lib/authCapabilities';
 import { ScrollReveal } from '../MotionPrimitives';
 import { ScrollTimePicker, format12HourLabel } from '../ScrollTimePicker';
 import { PWAInstallButton } from '../PWAInstallButton';
+import { OwnerPushSettings } from '../OwnerPushSettings';
 import {
   ConnectionsSettingsSection,
   type ConnectedAppsControllerProps,
@@ -63,6 +64,10 @@ export function SettingsView({
   const [linkPw, setLinkPw] = useState('');
   const [showLinkPw, setShowLinkPw] = useState(false);
   const [testNotifMsg, setTestNotifMsg] = useState('');
+  const [contactOpen, setContactOpen] = useState(false);
+  const [contactCategory, setContactCategory] = useState<
+    'General Support' | 'Report a Problem' | 'Feature Suggestion' | 'Other'
+  >('General Support');
 
   const providers = new Set(user?.providerData?.map((p) => p.providerId) || []);
   const hasGoogle = providers.has('google.com');
@@ -437,6 +442,8 @@ export function SettingsView({
             </div>
           ))}
         </div>
+
+        <OwnerPushSettings uid={user?.uid} />
       </ScrollReveal>
 
       {/* Connections (Spotify, Strava, Screen Time) */}
@@ -488,6 +495,80 @@ export function SettingsView({
             Add
           </button>
         </form>
+      </ScrollReveal>
+
+      {/* Contact Us */}
+      <ScrollReveal delay={0.16} className="paper-card rounded-2xl p-6 sm:p-7 space-y-4">
+        <button
+          type="button"
+          onClick={() => setContactOpen((prev) => !prev)}
+          aria-expanded={contactOpen}
+          className="flex w-full items-center justify-between gap-4 text-left"
+        >
+          <div className="min-w-0">
+            <h2 className="text-2xl font-medium text-[var(--text-primary)]">Contact Us</h2>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Need help with TheBook? We&apos;re here to listen.
+            </p>
+          </div>
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] text-[var(--text-secondary)]">
+            {contactOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          </span>
+        </button>
+
+        {contactOpen && (
+          <div className="space-y-5 border-t border-[var(--border-hairline)] pt-5">
+            <div className="space-y-2">
+              <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-muted)]">
+                Enquiry category
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {(['General Support', 'Report a Problem', 'Feature Suggestion', 'Other'] as const).map(
+                  (cat) => {
+                    const active = contactCategory === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setContactCategory(cat)}
+                        className={`min-h-[38px] rounded-xl border px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                          active
+                            ? 'border-[var(--accent-sage)] bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    );
+                  },
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] p-4">
+              <div className="min-w-0 space-y-0.5">
+                <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-muted)]">
+                  Support email
+                </p>
+                <p className="font-mono text-sm text-[var(--text-primary)] break-all">
+                  dumbmaplecore@gmail.com
+                </p>
+                <p className="text-[12px] text-[var(--text-muted)]">
+                  We&apos;ll notify you when we send a reply.
+                </p>
+              </div>
+              <a
+                href={`mailto:dumbmaplecore@gmail.com?subject=${encodeURIComponent(
+                  `[TheBook] ${contactCategory}`,
+                )}`}
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--accent-olive)] px-5 py-2.5 text-sm font-medium text-white dark:text-[#090909] hover:opacity-90 whitespace-nowrap"
+              >
+                <Mail className="h-4 w-4" />
+                Send an Email
+              </a>
+            </div>
+          </div>
+        )}
       </ScrollReveal>
     </div>
   );

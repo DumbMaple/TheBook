@@ -184,21 +184,236 @@ export function deduplicateStravaActivities<T extends { id: string }>(activities
   return out;
 }
 
-export function computeSpotifyInsights(summary: SpotifySummary | null | undefined) {
-  if (!summary || !summary.recentTracks.length) {
+export function formatSpotifyPlaylistMeta(playlist: { trackCount?: number | null; owner: string }): string {
+  const owner = playlist.owner || 'You';
+  if (typeof playlist.trackCount === 'number' && Number.isFinite(playlist.trackCount) && playlist.trackCount > 0) {
+    return `${playlist.trackCount} ${playlist.trackCount === 1 ? 'track' : 'tracks'} · ${owner}`;
+  }
+  return `Playlist · ${owner}`;
+}
+
+export function describeSpotifyScopes(scopes: string[]): string[] {
+  const map: Record<string, string> = {
+    'user-read-recently-played': 'View recently played tracks',
+    'playlist-read-private': 'Read your private playlists',
+    'playlist-read-collaborative': 'Read collaborative playlists',
+    'user-read-private': 'Read your Spotify display name & profile',
+  };
+  const out: string[] = [];
+  for (const s of scopes) {
+    const label = map[s];
+    if (label && !out.includes(label)) out.push(label);
+  }
+  return out.length > 0 ? out : ['Basic Spotify account & listening summary access'];
+}
+
+export function getLocalDateKey(isoOrDate: string | Date): string {
+  const dt = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
+  if (Number.isNaN(dt.getTime())) return '';
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
+export interface GroupedSpotifyTrack {
+  id: string;
+  name: string;
+  artist: string;
+  count: number;
+  imageUrl?: string;
+  url: string;
+  latestPlayedAt: string;
+}
+
+export function groupSpotifyTracksByToday(
+  recentTracks: SpotifySummary['recentTracks'] | undefined,
+  todayDateKey: string = getLocalDateKey(new Date()),
+): { todayTop: GroupedSpotifyTrack[]; earlierListens: GroupedSpotifyTrack[] } {
+  if (!recentTracks || recentTracks.length === 0) {
+    return { todayTop: [], earlierListens: [] };
+  }
+
+  const todayMap = new Map<string, GroupedSpotifyTrack>();
+  const earlierMap = new Map<string, GroupedSpotifyTrack>();
+
+  for (const t of recentTracks) {
+    const trackKey = getLocalDateKey(t.playedAt);
+    const targetMap = trackKey === todayDateKey ? todayMap : earlierMap;
+    const prev = targetMap.get(t.id);
+    const safeImg = t.imageUrl && t.imageUrl.startsWith('https://i.scdn.co/') ? t.imageUrl : undefined;
+    if (prev) {
+      prev.count += 1;
+      if (t.playedAt > prev.latestPlayedAt) prev.latestPlayedAt = t.playedAt;
+    } else {
+      targetMap.set(t.id, {
+        id: t.id,
+        name: t.name,
+        artist: t.artist,
+        count: 1,
+        imageUrl: safeImg,
+        url: t.url,
+        latestPlayedAt: t.playedAt,
+      });
+    }
+  }
+
+  const todayTop = Array.from(todayMap.values()).sort(
+    (a, b) => b.count - a.count || b.latestPlayedAt.localeCompare(a.latestPlayedAt),
+  );
+  const earlierListens = Array.from(earlierMap.values())
+    .sort((a, b) => b.latestPlayedAt.localeCompare(a.latestPlayedAt))
+    .slice(0, 6);
+
+  return { todayTop, earlierListens };
+}
+
+export function deriveListeningMoodCue(
+  summary: SpotifySummary | null | undefined,
+  todayDateKey: string = getLocalDateKey(new Date()),
+): { label: string; reason: string } {
+  const tracks = summary?.recentTracks || [];
+  if (tracks.length === 0) {
     return {
-      topArtists: [] as Array<{ name: string; count: number }>,
-      repeatedTracks: [] as Array<{ id: string; name: string; artist: string; count: number; imageUrl?: string; url: string }>,
-      genres: summary?.genres || [],
-      totalRecentMinutes: 0,
-      uniqueTracksCount: 0,
-      peakWindow: '',
+      label: 'Quiet so far',
+      reason: 'Sync after listening to see a mood cue based on your play times and rotation.',
     };
   }
 
+  const todayTracks = tracks.filter((t) => getLocalDateKey(t.playedAt) === todayDateKey);
+  const sample = todayTracks.length > 0 ? todayTracks : tracks;
+  const scopeLabel = todayTracks.length > 0 ? 'today' : 'recently';
+
+  const buckets = { Morning: 0, Afternoon: 0, Evening: 0, 'Late night': 0 };
+  const artistSet = new Set<string>();
+  const trackCounts = new Map<string, number>();
+
+  for (const t of sample) {
+    if (t.artist && t.artist !== 'Unknown') artistSet.add(t.artist);
+    trackCounts.set(t.id, (trackCounts.get(t.id) || 0) + 1);
+    const dt = new Date(t.playedAt);
+    if (!Number.isNaN(dt.getTime())) {
+      const h = dt.getHours();
+      if (h >= 5 && h < 12) buckets.Morning += 1;
+      else if (h >= 12 && h < 17) buckets.Afternoon += 1;
+      else if (h >= 17 && h < 22) buckets.Evening += 1;
+      else buckets['Late night'] += 1;
+    }
+  }
+
+  const repeatPlays = Array.from(trackCounts.values()).filter((c) => c > 1).length;
+  const artistVariety = sample.length > 0 ? artistSet.size / sample.length : 0;
+  const playlistNames = (summary?.playlists || []).map((p) => p.name.toLowerCase()).join(' ');
+  const peakEntry = Object.entries(buckets).sort((a, b) => b[1] - a[1])[0];
+  const peak = peakEntry && peakEntry[1] > 0 ? peakEntry[0] : '';
+
+  const hasFocusCue = /\b(focus|study|deep|work|lo[- ]?fi|ambient|calm|chill|sleep|night|acoustic|piano)\b/.test(
+    playlistNames,
+  );
+  const hasUpbeatCue = /\b(gym|run|workout|party|hype|upbeat|dance|energy|drive)\b/.test(playlistNames);
+
+  if (peak === 'Late night' && repeatPlays > 0) {
+    return {
+      label: 'Late-night mellow loop',
+      reason: `Based on ${sample.length} plays ${scopeLabel}, mostly late night with ${repeatPlays} repeated ${repeatPlays === 1 ? 'track' : 'tracks'}.`,
+    };
+  }
+  if (peak === 'Late night') {
+    return {
+      label: 'After-hours unwind',
+      reason: `Based on ${sample.length} plays ${scopeLabel}, peaking late night across ${artistSet.size} ${artistSet.size === 1 ? 'artist' : 'artists'}.`,
+    };
+  }
+  if (repeatPlays >= 2 || (sample.length >= 4 && artistVariety <= 0.35)) {
+    return {
+      label: 'Focused & steady',
+      reason: `Based on ${sample.length} plays ${scopeLabel}, sticking close to ${artistSet.size} ${artistSet.size === 1 ? 'artist' : 'artists'} with familiar repeats.`,
+    };
+  }
+  if (artistVariety >= 0.75 && hasUpbeatCue) {
+    return {
+      label: 'Upbeat mix',
+      reason: `Based on ${sample.length} plays ${scopeLabel} across ${artistSet.size} artists and energetic playlist themes.`,
+    };
+  }
+  if (artistVariety >= 0.75) {
+    return {
+      label: 'Wide-ranging mix',
+      reason: `Based on ${sample.length} plays ${scopeLabel} spanning ${artistSet.size} different artists with few repeats.`,
+    };
+  }
+  if (hasFocusCue) {
+    return {
+      label: 'Calm background flow',
+      reason: `Based on ${sample.length} plays ${scopeLabel}${peak ? `, mostly ${peak.toLowerCase()}` : ''}, alongside calm/focus playlists.`,
+    };
+  }
+  if (peak === 'Morning') {
+    return {
+      label: 'Easy morning rhythm',
+      reason: `Based on ${sample.length} morning plays ${scopeLabel} across ${artistSet.size} ${artistSet.size === 1 ? 'artist' : 'artists'}.`,
+    };
+  }
+  return {
+    label: 'Balanced listening',
+    reason: `Based on ${sample.length} plays ${scopeLabel} across ${artistSet.size} ${artistSet.size === 1 ? 'artist' : 'artists'}${peak ? `, peaking ${peak.toLowerCase()}` : ''}.`,
+  };
+}
+
+export function getNextAlarmCountdown(
+  timeHHmm: string,
+  repeat: 'once' | 'daily' | 'weekdays' = 'once',
+  now: Date = new Date(),
+): string {
+  const [hStr, mStr] = String(timeHHmm || '07:30').split(':');
+  const hh = Math.max(0, Math.min(23, Number(hStr) || 0));
+  const mm = Math.max(0, Math.min(59, Number(mStr) || 0));
+
+  for (let dayOffset = 0; dayOffset <= 7; dayOffset += 1) {
+    const candidate = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + dayOffset,
+      hh,
+      mm,
+      0,
+      0,
+    );
+    if (candidate.getTime() <= now.getTime()) continue;
+    const dow = candidate.getDay();
+    if (repeat === 'weekdays' && (dow === 0 || dow === 6)) continue;
+
+    const diffMins = Math.max(1, Math.ceil((candidate.getTime() - now.getTime()) / 60000));
+    const days = Math.floor(diffMins / (60 * 24));
+    const hrs = Math.floor((diffMins % (60 * 24)) / 60);
+    const mins = diffMins % 60;
+    if (days >= 1) return `Rings in ${days}d ${hrs}h`;
+    if (hrs >= 1) return mins > 0 ? `Rings in ${hrs}h ${mins}m` : `Rings in ${hrs}h`;
+    return `Rings in ${mins}m`;
+  }
+  return '';
+}
+
+export function computeSpotifyInsights(summary: SpotifySummary | null | undefined) {
+  const emptyBuckets = { Morning: 0, Afternoon: 0, Evening: 0, 'Late night': 0 };
+  if (!summary || !summary.recentTracks.length) {
+    return {
+      topArtists: [] as Array<{ name: string; count: number; sharePercent: number }>,
+      repeatedTracks: [] as Array<{ id: string; name: string; artist: string; count: number; imageUrl?: string; url: string }>,
+      actuallyRepeatedTracks: [] as Array<{ id: string; name: string; artist: string; count: number; imageUrl?: string; url: string }>,
+      genres: summary?.genres || [],
+      totalRecentMinutes: 0,
+      uniqueTracksCount: 0,
+      uniqueArtistsCount: 0,
+      repeatRatePercent: 0,
+      totalPlaysCount: 0,
+      hourBuckets: emptyBuckets,
+      peakWindow: '',
+      personalTakeaway: '',
+    };
+  }
+
+  const totalPlaysCount = summary.recentTracks.length;
   const artistCounts = new Map<string, number>();
   const trackCounts = new Map<string, { id: string; name: string; artist: string; count: number; imageUrl?: string; url: string }>();
-  const hourBuckets = { Morning: 0, Afternoon: 0, Evening: 0, Night: 0 };
+  const hourBuckets = { Morning: 0, Afternoon: 0, Evening: 0, 'Late night': 0 };
 
   for (const t of summary.recentTracks) {
     if (t.artist && t.artist !== 'Unknown') {
@@ -224,12 +439,12 @@ export function computeSpotifyInsights(summary: SpotifySummary | null | undefine
         if (h >= 5 && h < 12) hourBuckets.Morning += 1;
         else if (h >= 12 && h < 17) hourBuckets.Afternoon += 1;
         else if (h >= 17 && h < 22) hourBuckets.Evening += 1;
-        else hourBuckets.Night += 1;
+        else hourBuckets['Late night'] += 1;
       }
     }
   }
 
-  const topArtists =
+  const rawTopArtists =
     summary.topArtists && summary.topArtists.length > 0
       ? summary.topArtists
       : Array.from(artistCounts.entries())
@@ -237,20 +452,48 @@ export function computeSpotifyInsights(summary: SpotifySummary | null | undefine
           .slice(0, 5)
           .map(([name, count]) => ({ name, count }));
 
-  const repeatedTracks = Array.from(trackCounts.values())
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 5);
+  const topArtists = rawTopArtists.slice(0, 5).map((a) => ({
+    name: a.name,
+    count: a.count,
+    sharePercent: totalPlaysCount > 0 ? Math.round((a.count / totalPlaysCount) * 100) : 0,
+  }));
+
+  const sortedTracks = Array.from(trackCounts.values()).sort((a, b) => b.count - a.count);
+  const repeatedTracks = sortedTracks.slice(0, 5);
+  const actuallyRepeatedTracks = sortedTracks.filter((t) => t.count > 1).slice(0, 5);
+
+  const uniqueTracksCount = trackCounts.size;
+  const uniqueArtistsCount = artistCounts.size;
+  const repeatRatePercent =
+    totalPlaysCount > 0
+      ? Math.max(0, Math.round(((totalPlaysCount - uniqueTracksCount) / totalPlaysCount) * 100))
+      : 0;
 
   const peakEntry = Object.entries(hourBuckets).sort((a, b) => b[1] - a[1])[0];
   const peakWindow = peakEntry && peakEntry[1] > 0 ? peakEntry[0] : '';
 
+  const topArtistEntry = topArtists[0];
+  const artistSentence =
+    topArtistEntry && topArtistEntry.sharePercent >= 25
+      ? `You leaned heavily into ${topArtistEntry.name} (${topArtistEntry.sharePercent}% of your recent ${totalPlaysCount} plays).`
+      : `You explored widely across ${uniqueArtistsCount} artists in your last ${totalPlaysCount} plays.`;
+  const timeSentence = peakWindow
+    ? `Most of your listening happened in the ${peakWindow.toLowerCase()}, with ${repeatRatePercent}% of plays being replays.`
+    : `${repeatRatePercent}% of your recent plays were replays.`;
+
   return {
     topArtists,
     repeatedTracks,
+    actuallyRepeatedTracks,
     genres: summary.genres || [],
     totalRecentMinutes: summary.totalRecentMinutes,
-    uniqueTracksCount: trackCounts.size,
+    uniqueTracksCount,
+    uniqueArtistsCount,
+    repeatRatePercent,
+    totalPlaysCount,
+    hourBuckets,
     peakWindow,
+    personalTakeaway: `${artistSentence} ${timeSentence}`,
   };
 }
 

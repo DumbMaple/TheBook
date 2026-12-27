@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
   BarChart3,
@@ -51,6 +51,25 @@ import { OnboardingScreen } from './components/auth/OnboardingScreen';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { todayISO } from './utils/planner';
+import { AUTHOR_NOTES } from './data/releaseNotes';
+
+const RELEASE_SEEN_KEY = 'the_book_seen_release_v1';
+
+function readSeenReleaseId(): string {
+  try {
+    return localStorage.getItem(RELEASE_SEEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function writeSeenReleaseId(id: string): void {
+  try {
+    if (id) localStorage.setItem(RELEASE_SEEN_KEY, id);
+  } catch {
+    // Ignore storage errors gracefully
+  }
+}
 
 const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', label: 'Home', icon: Home },
@@ -86,7 +105,10 @@ function BookAppShell() {
   const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null);
   const [sharedDiaryEntry, setSharedDiaryEntry] = useState<DiaryEntry | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [notifTab, setNotifTab] = useState<'notes' | 'reminders'>('notes');
+  const [seenReleaseId, setSeenReleaseId] = useState<string>(() => readSeenReleaseId());
   const [calendarDaySheetOpen, setCalendarDaySheetOpen] = useState(false);
+  const [spotifySettingsOpen, setSpotifySettingsOpen] = useState(false);
   const [focusConnectionsToken, setFocusConnectionsToken] = useState(0);
 
   const syncOverlayFromHistory = useCallback((overlay: OverlayId | null) => {
@@ -94,6 +116,7 @@ function BookAppShell() {
     setTaskModalOpen(overlay === 'task-modal');
     setNotifOpen(overlay === 'notifications');
     setCalendarDaySheetOpen(overlay === 'calendar-day');
+    setSpotifySettingsOpen(overlay === 'spotify-settings');
     if (overlay !== 'confirm-delete') {
       setPendingDelete(null);
     }
@@ -101,10 +124,30 @@ function BookAppShell() {
 
   const { section, navigateTo, pushOverlay, closeOverlay } = useNavigationHistory(syncOverlayFromHistory);
 
+  const latestRelease = AUTHOR_NOTES[0];
+  const hasUnreadRelease = Boolean(latestRelease && seenReleaseId !== latestRelease.id);
   const unreadCount = store.notifications.filter((n) => !n.read).length;
+  const bellHasUnread = unreadCount > 0 || hasUnreadRelease;
   const spotifyConnected = connected.records.spotify.status === 'connected';
   const stravaConnected = connected.records.strava.status === 'connected';
   const connectedCount = (spotifyConnected ? 1 : 0) + (stravaConnected ? 1 : 0);
+
+  const markLatestReleaseSeen = () => {
+    if (!latestRelease) return;
+    if (seenReleaseId !== latestRelease.id) {
+      setSeenReleaseId(latestRelease.id);
+      writeSeenReleaseId(latestRelease.id);
+    }
+  };
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeOverlay('notifications');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [notifOpen, closeOverlay]);
 
   const openNewTask = (dateIso?: string) => {
     setEditingTask(null);
@@ -204,6 +247,12 @@ function BookAppShell() {
       closeOverlay('notifications');
     } else {
       setMoreOpen(false);
+      if (hasUnreadRelease) {
+        setNotifTab('notes');
+        markLatestReleaseSeen();
+      } else if (unreadCount > 0) {
+        setNotifTab('reminders');
+      }
       setNotifOpen(true);
       pushOverlay('notifications');
       if (unreadCount > 0) store.markAllNotificationsRead();
@@ -379,7 +428,7 @@ function BookAppShell() {
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <SpotifyIcon className="h-4 w-4 shrink-0" />
+                  <SpotifyIcon monochrome className="h-4 w-4 shrink-0" />
                   {!sidebarCollapsed && <span>Spotify</span>}
                 </button>
               )}
@@ -484,14 +533,16 @@ function BookAppShell() {
             <button
               type="button"
               onClick={handleToggleNotifications}
-              aria-label="Open notifications"
+              aria-label="Open notifications and author's notes"
               className="relative flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)]"
             >
               <Bell className="h-4 w-4" />
-              {unreadCount > 0 && (
-                <span className="sr-only">{unreadCount} unread reminders</span>
+              {bellHasUnread && (
+                <span className="sr-only">
+                  {hasUnreadRelease ? 'New update note available' : `${unreadCount} unread reminders`}
+                </span>
               )}
-              {unreadCount > 0 && (
+              {bellHasUnread && (
                 <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#B46E61]" aria-hidden="true" />
               )}
             </button>
@@ -508,43 +559,114 @@ function BookAppShell() {
               <span className="hidden sm:inline">Add task</span>
             </button>
 
-            {/* In-app Notification Center Popover */}
+            {/* In-app Author's Notes + Notification Center Popover */}
             <AnimatePresence>
               {notifOpen && (
-                <motion.div
-                  initial={{ opacity: 0, y: 6, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 6, scale: 0.98 }}
-                  transition={{ duration: 0.16 }}
-                  className="paper-card fixed sm:absolute right-4 sm:right-0 top-14 sm:top-12 z-40 w-[calc(100vw-2rem)] sm:w-80 rounded-2xl p-4"
-                >
-                  <div className="flex items-center justify-between pb-2.5 border-b border-[var(--border-hairline)]">
-                    <h3 className="font-serif text-lg font-medium text-[var(--text-primary)]">
-                      Gentle reminders
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => closeOverlay('notifications')}
-                      className="min-h-[36px] px-2 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    >
-                      Close
-                    </button>
-                  </div>
-                  <div className="mt-2 max-h-72 overflow-y-auto divide-y divide-[var(--border-hairline)]">
-                    {store.notifications.length === 0 ? (
-                      <p className="py-5 text-center text-xs text-[var(--text-muted)]">
-                        All quiet right now.
-                      </p>
+                <>
+                  <button
+                    type="button"
+                    aria-label="Close notifications popover"
+                    onClick={() => closeOverlay('notifications')}
+                    className="fixed inset-0 z-30 cursor-default bg-transparent"
+                  />
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                    transition={{ duration: 0.16 }}
+                    className="paper-card fixed sm:absolute right-4 sm:right-0 top-14 sm:top-12 z-40 w-[calc(100vw-2rem)] sm:w-[22rem] rounded-2xl p-4"
+                  >
+                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-hairline)]">
+                      <div
+                        role="tablist"
+                        aria-label="Updates and reminders"
+                        className="inline-flex rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] p-0.5"
+                      >
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={notifTab === 'notes'}
+                          onClick={() => {
+                            setNotifTab('notes');
+                            markLatestReleaseSeen();
+                          }}
+                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                            notifTab === 'notes'
+                              ? 'bg-[var(--bg-paper-solid)] text-[var(--text-primary)] shadow-xs'
+                              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          Author&apos;s Notes
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={notifTab === 'reminders'}
+                          onClick={() => setNotifTab('reminders')}
+                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                            notifTab === 'reminders'
+                              ? 'bg-[var(--bg-paper-solid)] text-[var(--text-primary)] shadow-xs'
+                              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          Reminders
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => closeOverlay('notifications')}
+                        className="min-h-[32px] px-2 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      >
+                        Close
+                      </button>
+                    </div>
+
+                    {notifTab === 'notes' ? (
+                      <div className="mt-3 max-h-80 overflow-y-auto space-y-4 pr-0.5">
+                        {AUTHOR_NOTES.map((note) => (
+                          <article key={note.id} className="space-y-2 pb-3 border-b border-[var(--border-hairline)] last:border-b-0 last:pb-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-[var(--accent-sage)]">
+                                {note.date}
+                              </span>
+                              {note.version && (
+                                <span className="rounded-full bg-[var(--accent-olive-soft)] px-2 py-0.5 font-mono text-[10px] text-[var(--accent-sage)]">
+                                  {note.version}
+                                </span>
+                              )}
+                            </div>
+                            <h3 className="font-serif text-[16px] font-medium text-[var(--text-primary)] leading-snug">
+                              {note.title}
+                            </h3>
+                            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                              {note.summary}
+                            </p>
+                            <ul className="space-y-1 text-[12px] leading-relaxed text-[var(--text-muted)] list-disc pl-4">
+                              {note.changes.map((line, i) => (
+                                <li key={`${note.id}-${i}`}>{line}</li>
+                              ))}
+                            </ul>
+                          </article>
+                        ))}
+                      </div>
                     ) : (
-                      store.notifications.map((n) => (
-                        <div key={n.id} className="py-2.5">
-                          <p className="text-xs font-medium text-[var(--text-primary)]">{n.title}</p>
-                          <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">{n.body}</p>
-                        </div>
-                      ))
+                      <div className="mt-2 max-h-72 overflow-y-auto divide-y divide-[var(--border-hairline)]">
+                        {store.notifications.length === 0 ? (
+                          <p className="py-5 text-center text-xs text-[var(--text-muted)]">
+                            All quiet right now.
+                          </p>
+                        ) : (
+                          store.notifications.map((n) => (
+                            <div key={n.id} className="py-2.5">
+                              <p className="text-xs font-medium text-[var(--text-primary)]">{n.title}</p>
+                              <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">{n.body}</p>
+                            </div>
+                          ))
+                        )}
+                      </div>
                     )}
-                  </div>
-                </motion.div>
+                  </motion.div>
+                </>
               )}
             </AnimatePresence>
           </div>
@@ -658,11 +780,20 @@ function BookAppShell() {
               {section === 'spotify' && (
                 <SpotifyView
                   uid={store.user?.uid}
+                  userEmail={store.user?.email || ''}
+                  userName={store.profile.displayName || store.user?.displayName || ''}
                   record={connected.records.spotify}
                   busy={connected.busyProvider === 'spotify'}
                   error={connected.error}
                   notice={connected.notice}
+                  settingsOpen={spotifySettingsOpen}
+                  onOpenSettings={() => {
+                    setSpotifySettingsOpen(true);
+                    pushOverlay('spotify-settings');
+                  }}
+                  onCloseSettings={() => closeOverlay('spotify-settings')}
                   onSync={() => connected.syncProvider('spotify')}
+                  onToggleRetain={(next) => connected.toggleRetainOnDisconnect('spotify', next)}
                   onDisconnect={async () => {
                     await connected.disconnectProvider('spotify');
                     handleNavigate('settings');
@@ -886,7 +1017,7 @@ function BookAppShell() {
                     }`}
                   >
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-paper-soft)]">
-                      <SpotifyIcon className="h-5 w-5" />
+                      <SpotifyIcon monochrome className="h-5 w-5" />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-[15px] font-medium leading-tight">Spotify</span>

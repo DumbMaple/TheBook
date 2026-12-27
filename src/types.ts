@@ -181,7 +181,7 @@ export interface SpotifyTrack {
 export interface SpotifyPlaylist {
   id: string;
   name: string;
-  trackCount: number;
+  trackCount?: number | null;
   url: string;
   owner: string;
 }
@@ -200,6 +200,8 @@ export interface SpotifySummary {
 export interface SpotifyAlarm {
   id: string;
   time: string; // HH:mm
+  label?: string;
+  repeat?: 'once' | 'daily' | 'weekdays';
   trackId: string;
   trackName: string;
   artist: string;

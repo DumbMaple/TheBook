@@ -36,7 +36,7 @@ import {
 import { MiloAvatar, readMiloAvatar } from '../MiloAvatar';
 import { HomeConnectedAppsReminder } from '../ConnectedAppsPanels';
 import { QuoteSlideshow } from '../QuoteSlideshow';
-import { ParallaxShift, ScrollReveal } from '../MotionPrimitives';
+import { ScrollReveal } from '../MotionPrimitives';
 import { getAuthHeaders } from '../../lib/firebase';
 
 function priorityDotColor(p: Priority) {
@@ -85,6 +85,7 @@ export function HomeView({
 }) {
   const today = todayISO();
   const greeting = getGreeting(new Date().getHours());
+  const companionName = profile.companionName || 'Milo';
   const [quickTitle, setQuickTitle] = useState('');
   const [quickPriority, setQuickPriority] = useState<Priority>('medium');
   const [aiNote, setAiNote] = useState<string>('');
@@ -140,7 +141,7 @@ export function HomeView({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not reach Milo right now.');
+      if (!res.ok) throw new Error(data.error || `Could not reach ${companionName} right now.`);
       setAiNote(data.note || '');
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Unable to refresh note.');
@@ -150,11 +151,11 @@ export function HomeView({
   };
 
   return (
-    <div className="space-y-6 lg:space-y-7 pb-6 sm:pb-12">
-      {/* Hero section — balanced two-column horizontal layer on desktop */}
-      <ScrollReveal y={18}>
-        <section className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center lg:gap-8 pt-1 sm:pt-2">
-          <ParallaxShift offset={18} rotateRange={0.6} className="lg:col-span-6 space-y-4 relative min-w-0">
+    <div className="space-y-6 pb-6 sm:pb-12">
+      {/* Row 1 (Hero) — balanced 7/5 horizontal layer, grounded flush edges */}
+      <ScrollReveal y={14}>
+        <section className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
+          <div className="lg:col-span-7 flex flex-col justify-center space-y-4 min-w-0 py-1 sm:py-2">
             <div className="flex items-center gap-2.5">
               <span className="font-mono text-[12px] font-medium uppercase tracking-[0.12em] text-[var(--accent-sage)] tabular-nums">
                 {formatFriendlyDate(today)} · {new Date().getFullYear()}
@@ -162,7 +163,7 @@ export function HomeView({
               <StarDoodle className="h-4 w-4 text-[var(--accent-sage)] animate-doodle-float shrink-0" />
             </div>
 
-            <h1 className="text-[28px] font-medium tracking-tight text-[var(--text-primary)] sm:text-5xl lg:text-[52px] leading-[1.1]">
+            <h1 className="text-[28px] font-medium tracking-tight text-[var(--text-primary)] sm:text-5xl lg:text-[50px] leading-[1.1]">
               {greeting},{' '}
               <span className="italic font-normal text-[var(--accent-sage)]">
                 {profile.displayName || 'sunshine'}.
@@ -174,7 +175,7 @@ export function HomeView({
               <CloudDoodle className="h-4 w-6 opacity-70" />
             </div>
 
-            <p className="max-w-md text-[14px] sm:text-[15px] leading-relaxed text-[var(--text-secondary)]">
+            <p className="max-w-lg text-[14px] sm:text-[15px] leading-relaxed text-[var(--text-secondary)]">
               A little more organised, a little more you. Sort today&apos;s priorities calmly, jot a quiet page, and move at your own pace.
             </p>
 
@@ -196,21 +197,24 @@ export function HomeView({
                 <ArrowRight className="h-4 w-4 shrink-0" />
               </button>
             </div>
-          </ParallaxShift>
+          </div>
 
-          {/* Right hero card: Midnight-renewing motivational quote slideshow */}
-          <ParallaxShift offset={34} rotateRange={1.8} className="lg:col-span-6 min-w-0">
-            <QuoteSlideshow />
-          </ParallaxShift>
+          {/* Right hero card: Daily notes (aligned flush to row height) */}
+          <div className="lg:col-span-5 min-w-0 flex">
+            <div className="w-full">
+              <QuoteSlideshow />
+            </div>
+          </div>
         </section>
       </ScrollReveal>
 
-      {/* Main workspace: unchanged mobile stack (Today's list -> Habits -> Milo); balanced desktop layers (Today's list | Milo + Habits) */}
-      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-12 lg:items-stretch lg:gap-6">
-        {/* Today's checklist */}
-        <ScrollReveal delay={0.06} y={38} className="order-1 lg:col-span-7 min-w-0">
-          <ParallaxShift offset={18} rotateRange={0.35} className="h-full">
-          <section className="paper-card h-full rounded-2xl p-4 sm:p-6">
+      {/* Row 2 (Main workspace) — matching 7/5 proportions, top edges aligned flush */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+        {/* Left column (7 cols): Today's list stacked directly above Daily habits */}
+        <div className="lg:col-span-7 space-y-6 min-w-0">
+          {/* Today's checklist */}
+          <ScrollReveal y={14}>
+            <section className="paper-card rounded-2xl p-4 sm:p-6">
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-2.5 min-w-0">
                 <h2 className="text-[20px] sm:text-2xl font-medium text-[var(--text-primary)]">Today&apos;s list</h2>
@@ -367,15 +371,11 @@ export function HomeView({
               )}
             </div>
           </section>
-          </ParallaxShift>
-        </ScrollReveal>
+          </ScrollReveal>
 
-        {/* Right column on desktop: Milo + Daily Habits stacked snugly beside Today's list */}
-        <div className="contents lg:col-span-5 lg:flex lg:flex-col lg:gap-6 min-w-0">
-          {/* Daily Habits (mobile order-2, desktop below Milo) */}
-          <ScrollReveal delay={0.1} y={24} className="order-2 lg:order-2 min-w-0 lg:flex-1">
-          <ParallaxShift offset={20} rotateRange={-0.35} className="h-full">
-          <section className="paper-card h-full rounded-2xl p-4 sm:p-6">
+          {/* Daily Habits stacked cleanly below Today's list */}
+          <ScrollReveal y={14}>
+            <section className="paper-card rounded-2xl p-4 sm:p-6">
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-2.5 min-w-0">
                 <h2 className="text-[20px] sm:text-xl font-medium text-[var(--text-primary)]">Daily habits</h2>
@@ -431,14 +431,13 @@ export function HomeView({
                 })}
               </div>
             )}
-          </section>
-          </ParallaxShift>
-        </ScrollReveal>
+            </section>
+          </ScrollReveal>
+        </div>
 
-        {/* Milo check-in card (mobile order-3, desktop top of right column) */}
-        <ScrollReveal delay={0.08} y={24} className="order-3 lg:order-1 min-w-0">
-          <ParallaxShift offset={16} rotateRange={-0.45}>
-          <section className="paper-card rounded-2xl p-4 sm:p-6">
+        {/* Right column (5 cols): Companion card aligned flush at top with Today's list */}
+        <ScrollReveal y={14} className="lg:col-span-5 min-w-0">
+          <section className="paper-card rounded-2xl p-5 sm:p-6">
             <div className="flex items-start gap-3.5 sm:gap-4">
               <div className="h-14 w-14 sm:h-16 sm:w-16 shrink-0 overflow-hidden rounded-full border border-[var(--border-hairline)] shadow-xs">
                 <MiloAvatar style={profile.miloAvatar || readMiloAvatar()} className="h-14 w-14 sm:h-16 sm:w-16" />
@@ -446,26 +445,26 @@ export function HomeView({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-[20px] sm:text-xl font-medium text-[var(--text-primary)]">
-                    {profile.companionName}
+                    {companionName}
                   </h2>
                   <button
                     type="button"
                     onClick={handleRefreshAiNote}
                     disabled={aiLoading}
-                    aria-label="Refresh companion note"
+                    aria-label={`Refresh ${companionName} note`}
                     className="flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)] disabled:opacity-50"
                   >
                     <RefreshCw className={`h-4 w-4 sm:h-3.5 sm:w-3.5 ${aiLoading ? 'animate-spin' : ''}`} />
                   </button>
                 </div>
-                <p className="mt-1 text-[14px] leading-relaxed text-[var(--text-secondary)]">
+                <p className="mt-1.5 text-[14px] leading-relaxed text-[var(--text-secondary)]">
                   {liveCompanionText}
                 </p>
                 {aiError && <p className="mt-2 text-xs text-[#c45c52] dark:text-[#e08b7e]">{aiError}</p>}
               </div>
             </div>
 
-            <div className="mt-4 sm:mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between border-t border-[var(--border-hairline)] pt-4">
+            <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between border-t border-[var(--border-hairline)] pt-4">
               <span className="font-mono text-[12px] text-[var(--text-muted)]">
                 Fast check-in mode
               </span>
@@ -475,13 +474,11 @@ export function HomeView({
                 className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[var(--accent-olive-soft)] px-4 py-2 text-sm sm:text-xs font-medium text-[var(--accent-sage)] transition-colors hover:opacity-85 whitespace-nowrap shrink-0"
               >
                 <MessageCircle className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-                Chat with {profile.companionName}
+                Chat with {companionName}
               </button>
             </div>
           </section>
-          </ParallaxShift>
         </ScrollReveal>
-        </div>
       </div>
 
       {/* Occasional gentle reminder to connect apps — tapping jumps to Settings → Connections */}

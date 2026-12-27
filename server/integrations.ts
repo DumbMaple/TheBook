@@ -5,6 +5,8 @@ export type OAuthProvider = 'spotify' | 'strava';
 
 interface AuthenticatedRequest extends Request {
   authUid?: string;
+  authEmail?: string;
+  authIdToken?: string;
 }
 
 interface PendingOAuthState {
@@ -411,7 +413,7 @@ async function fetchSpotifySummary(uid: string) {
   let playlists: Array<{
     id: string;
     name: string;
-    trackCount: number;
+    trackCount: number | null;
     url: string;
     owner: string;
   }> = [];
@@ -422,19 +424,39 @@ async function fetchSpotifySummary(uid: string) {
       items?: Array<{
         id?: string;
         name?: string;
-        tracks?: { total?: number };
+        tracks?: { total?: number | null };
+        items?: { total?: number | null };
         external_urls?: { spotify?: string };
         owner?: { display_name?: string };
       }>;
     };
+    const firstRaw = playlistData.items?.[0];
+    if (firstRaw) {
+      console.info(
+        '[spotify/playlists] sample keys:',
+        Object.keys(firstRaw).join(','),
+        'tracks.total=',
+        firstRaw.tracks?.total,
+        'items.total=',
+        firstRaw.items?.total,
+      );
+    }
     playlists = (playlistData.items || [])
       .filter((p) => Boolean(p?.id && p?.name))
       .map((p) => {
         const url = String(p.external_urls?.spotify || '');
+        const rawItemsTotal = p.items?.total;
+        const rawTracksTotal = p.tracks?.total;
+        const resolvedTotal =
+          typeof rawItemsTotal === 'number' && Number.isFinite(rawItemsTotal) && rawItemsTotal >= 0
+            ? rawItemsTotal
+            : typeof rawTracksTotal === 'number' && Number.isFinite(rawTracksTotal) && rawTracksTotal >= 0
+              ? rawTracksTotal
+              : null;
         return {
           id: String(p.id),
           name: String(p.name).slice(0, 120),
-          trackCount: Number(p.tracks?.total) || 0,
+          trackCount: resolvedTotal,
           url: url.startsWith('https://open.spotify.com/') ? url : '',
           owner: String(p.owner?.display_name || 'You').slice(0, 80),
         };
@@ -569,6 +591,13 @@ export function mountIntegrationRoutes(
   app: Express,
   requireVerifiedFirebaseAuth: (req: AuthenticatedRequest, res: Response, next: NextFunction) => Promise<void>,
   rateLimiter: (req: Request, res: Response, next: NextFunction) => void,
+  options?: {
+    isSpotifyApproved?: (
+      uid: string,
+      email: string | undefined,
+      idToken: string | undefined,
+    ) => Promise<boolean>;
+  },
 ): void {
   const isProduction = process.env['NODE_ENV'] === 'production';
   const useSecureCookies = isProduction || getExpectedOrigin().startsWith('https://');
@@ -774,6 +803,16 @@ export function mountIntegrationRoutes(
         return;
       }
       const uid = req.authUid || '';
+      if (options?.isSpotifyApproved) {
+        const approved = await options.isSpotifyApproved(uid, req.authEmail, req.authIdToken);
+        if (!approved) {
+          res.status(403).json({
+            error: 'Spotify access has not been approved for this account yet.',
+            code: 'ACCESS_NOT_APPROVED',
+          });
+          return;
+        }
+      }
       const token = await getValidAccessToken(uid, 'spotify');
       if (!token) {
         res.status(401).json({ error: 'Connect Spotify first to search tracks.' });
@@ -840,6 +879,16 @@ export function mountIntegrationRoutes(
         return;
       }
       const uid = req.authUid || '';
+      if (providerParam === 'spotify' && options?.isSpotifyApproved) {
+        const approved = await options.isSpotifyApproved(uid, req.authEmail, req.authIdToken);
+        if (!approved) {
+          res.status(403).json({
+            error: 'Spotify access has not been approved for this account yet.',
+            code: 'ACCESS_NOT_APPROVED',
+          });
+          return;
+        }
+      }
       try {
         const result =
           providerParam === 'spotify'

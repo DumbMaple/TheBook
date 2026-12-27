@@ -3,13 +3,18 @@ import assert from 'node:assert/strict';
 import {
   buildMiloConnectedContext,
   computeScreenFreeMinutes,
+  computeSpotifyInsights,
   computeWeeklyScreenTimeStats,
   deduplicateSpotifyTracks,
   deduplicateStravaActivities,
+  deriveListeningMoodCue,
   detectScreenTimePlatform,
   formatDistanceKm,
   formatDurationSeconds,
   formatMinutesCompact,
+  formatSpotifyPlaylistMeta,
+  getNextAlarmCountdown,
+  groupSpotifyTracksByToday,
   isSafeExternalUrl,
   normalizeScreenTimeApps,
 } from './integrations';
@@ -114,4 +119,56 @@ test('computeWeeklyScreenTimeStats and buildMiloConnectedContext summarize only 
   assert.match(ctx, /Strava \(connected\)/);
   assert.doesNotMatch(ctx, /Spotify/);
   assert.doesNotMatch(ctx, /Screen Time/);
+});
+
+test('spotify playlist metadata avoids misleading 0 tracks', () => {
+  assert.equal(formatSpotifyPlaylistMeta({ trackCount: 24, owner: 'Maple' }), '24 tracks · Maple');
+  assert.equal(formatSpotifyPlaylistMeta({ trackCount: 1, owner: 'Maple' }), '1 track · Maple');
+  assert.equal(formatSpotifyPlaylistMeta({ trackCount: 0, owner: 'Maple' }), 'Playlist · Maple');
+  assert.equal(formatSpotifyPlaylistMeta({ trackCount: null, owner: 'Spotify' }), 'Playlist · Spotify');
+  assert.equal(formatSpotifyPlaylistMeta({ trackCount: undefined, owner: 'You' }), 'Playlist · You');
+});
+
+test('spotify today grouping, insights, and mood cue use real data only', () => {
+  const sampleSummary = {
+    accountName: 'Maple',
+    totalRecentMinutes: 12,
+    topArtist: 'Artist A',
+    playlists: [{ id: 'p1', name: 'Late Night Calm', trackCount: null, url: '', owner: 'Maple' }],
+    recentTracks: [
+      { id: 't1', name: 'Song One', artist: 'Artist A', album: 'A1', playedAt: '2026-12-28T00:15:00', url: '', durationMs: 180000 },
+      { id: 't1', name: 'Song One', artist: 'Artist A', album: 'A1', playedAt: '2026-12-28T00:40:00', url: '', durationMs: 180000 },
+      { id: 't2', name: 'Song Two', artist: 'Artist B', album: 'B1', playedAt: '2026-12-28T01:05:00', url: '', durationMs: 180000 },
+      { id: 't3', name: 'Old Song', artist: 'Artist C', album: 'C1', playedAt: '2026-12-27T14:00:00', url: '', durationMs: 180000 },
+    ],
+  };
+
+  const grouped = groupSpotifyTracksByToday(sampleSummary.recentTracks, '2026-12-28');
+  assert.equal(grouped.todayTop.length, 2);
+  assert.equal(grouped.todayTop[0].id, 't1');
+  assert.equal(grouped.todayTop[0].count, 2);
+  assert.equal(grouped.earlierListens.length, 1);
+  assert.equal(grouped.earlierListens[0].id, 't3');
+
+  const insights = computeSpotifyInsights(sampleSummary);
+  assert.equal(insights.totalPlaysCount, 4);
+  assert.equal(insights.uniqueTracksCount, 3);
+  assert.equal(insights.uniqueArtistsCount, 3);
+  assert.equal(insights.repeatRatePercent, 25);
+  assert.equal(insights.actuallyRepeatedTracks.length, 1);
+  assert.equal(insights.peakWindow, 'Late night');
+  assert.match(insights.personalTakeaway, /Artist A/);
+
+  const mood = deriveListeningMoodCue(sampleSummary, '2026-12-28');
+  assert.equal(mood.label, 'Late-night mellow loop');
+  assert.match(mood.reason, /today/i);
+});
+
+test('getNextAlarmCountdown handles once, daily, and weekdays', () => {
+  const mondayMorning = new Date(2026, 11, 28, 7, 0, 0); // Mon Dec 28, 2026 07:00
+  assert.equal(getNextAlarmCountdown('08:30', 'once', mondayMorning), 'Rings in 1h 30m');
+  assert.equal(getNextAlarmCountdown('06:00', 'daily', mondayMorning), 'Rings in 23h');
+
+  const fridayNight = new Date(2026, 11, 25, 22, 0, 0); // Fri Dec 25, 2026 22:00
+  assert.equal(getNextAlarmCountdown('08:00', 'weekdays', fridayNight), 'Rings in 2d 10h');
 });

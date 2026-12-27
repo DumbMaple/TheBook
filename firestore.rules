@@ -16,6 +16,7 @@ service cloud.firestore {
     function isSignedIn() { return request.auth != null; }
     function isVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
     function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isAppOwner() { return isVerified() && request.auth.token.email == 'sainblossom@gmail.com'; }
 
     function isValidOptionalString(data, key, maxLen) {
       return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
@@ -279,33 +280,6 @@ service cloud.firestore {
       allow delete: if isVerified() && isOwner(userId) && monthKey.matches('^\\d{4}-\\d{2}$');
     }
 
-    // Voice Diary Metadata (actual audio lives in Firebase Storage under /users/{userId}/voiceDiary/)
-    match /users/{userId}/voiceDiaryEntries/{entryId} {
-      allow get: if isOwner(userId) && isValidId(entryId);
-      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
-      allow create: if isVerified() && isOwner(userId) && isValidId(entryId)
-        && incoming().keys().hasAll(['ownerId', 'title', 'mood', 'durationSec', 'mimeType', 'storagePath', 'downloadUrl', 'entryDate', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['ownerId', 'title', 'mood', 'durationSec', 'mimeType', 'storagePath', 'downloadUrl', 'entryDate', 'createdAt', 'updatedAt'])
-        && incoming().ownerId == userId
-        && incoming().title is string && incoming().title.size() <= 140
-        && incoming().mood in ['Happy', 'Fantastic', 'Calm', 'Romantic', 'Normal', 'Stressed', 'Tired', 'Lonely', 'Down', 'Angry', 'Excited', 'Anxious', 'Sad', 'Motivated', 'Neutral']
-        && incoming().durationSec is number && incoming().durationSec >= 0 && incoming().durationSec <= 1800
-        && incoming().mimeType is string && incoming().mimeType.size() <= 60
-        && incoming().storagePath is string && incoming().storagePath.size() <= 260
-        && incoming().downloadUrl is string && incoming().downloadUrl.size() <= 1000
-        && incoming().entryDate is string && incoming().entryDate.size() <= 20
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isVerified() && isOwner(userId) && isValidId(entryId)
-        && incoming().ownerId == existing().ownerId
-        && incoming().createdAt == existing().createdAt
-        && incoming().storagePath == existing().storagePath
-        && incoming().title is string && incoming().title.size() <= 140
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']);
-      allow delete: if isVerified() && isOwner(userId) && isValidId(entryId);
-    }
-
     // Zen Mode Focus Sessions
     match /users/{userId}/zenSessions/{sessionId} {
       allow get: if isOwner(userId) && isValidId(sessionId);
@@ -330,9 +304,11 @@ service cloud.firestore {
       allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
       allow create: if isVerified() && isOwner(userId) && isValidId(alarmId)
         && incoming().keys().hasAll(['ownerId', 'time', 'trackId', 'trackName', 'artist', 'trackUrl', 'enabled', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['ownerId', 'time', 'trackId', 'trackName', 'artist', 'imageUrl', 'trackUrl', 'enabled', 'lastTriggeredDate', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'time', 'label', 'repeat', 'trackId', 'trackName', 'artist', 'imageUrl', 'trackUrl', 'enabled', 'lastTriggeredDate', 'createdAt', 'updatedAt'])
         && incoming().ownerId == userId
         && incoming().time is string && incoming().time.size() <= 10
+        && isValidOptionalString(incoming(), 'label', 60)
+        && (!('repeat' in incoming()) || incoming().repeat in ['once', 'daily', 'weekdays'])
         && incoming().trackId is string && incoming().trackId.size() <= 100
         && incoming().trackName is string && incoming().trackName.size() <= 140
         && incoming().artist is string && incoming().artist.size() <= 140
@@ -350,6 +326,58 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'lastTriggeredDate', 'updatedAt']);
       allow delete: if isVerified() && isOwner(userId) && isValidId(alarmId);
+    }
+
+    // Spotify Access Requests (owner approval workflow — 1 doc per user UID)
+    match /spotifyAccessRequests/{targetUid} {
+      allow get: if isVerified() && (isOwner(targetUid) || isAppOwner());
+      allow list: if isAppOwner();
+      allow create: if isVerified() && isOwner(targetUid) && isValidId(targetUid)
+        && incoming().keys().hasAll(['ownerId', 'name', 'email', 'status', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'name', 'email', 'message', 'status', 'createdAt', 'updatedAt'])
+        && incoming().ownerId == targetUid
+        && incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 80
+        && incoming().email is string && incoming().email.size() >= 5 && incoming().email.size() <= 160
+        && isValidOptionalString(incoming(), 'message', 1000)
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAppOwner()
+        && incoming().ownerId == existing().ownerId
+        && incoming().name == existing().name
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().status in ['pending', 'approved', 'rejected']
+        && isValidOptionalString(incoming(), 'reviewedBy', 160)
+        && (!('reviewedAt' in incoming()) || incoming().reviewedAt == request.time)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewedAt', 'updatedAt']);
+      allow delete: if isAppOwner();
+    }
+
+    // Owner-only Browser Push Subscriptions (Web Push VAPID)
+    match /ownerPushSubscriptions/{subId} {
+      allow get, list: if isAppOwner();
+      allow create: if isAppOwner() && isValidId(subId)
+        && incoming().keys().hasAll(['ownerUid', 'endpoint', 'p256dh', 'auth', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerUid', 'endpoint', 'p256dh', 'auth', 'userAgent', 'createdAt', 'updatedAt'])
+        && incoming().ownerUid == request.auth.uid
+        && incoming().endpoint is string && incoming().endpoint.size() >= 10 && incoming().endpoint.size() <= 1000
+        && incoming().p256dh is string && incoming().p256dh.size() >= 10 && incoming().p256dh.size() <= 300
+        && incoming().auth is string && incoming().auth.size() >= 8 && incoming().auth.size() <= 120
+        && isValidOptionalString(incoming(), 'userAgent', 240)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAppOwner() && isValidId(subId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().endpoint == existing().endpoint
+        && incoming().createdAt == existing().createdAt
+        && incoming().p256dh is string && incoming().p256dh.size() >= 10 && incoming().p256dh.size() <= 300
+        && incoming().auth is string && incoming().auth.size() >= 8 && incoming().auth.size() <= 120
+        && isValidOptionalString(incoming(), 'userAgent', 240)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['p256dh', 'auth', 'userAgent', 'updatedAt']);
+      allow delete: if isAppOwner();
     }
   }
 }
