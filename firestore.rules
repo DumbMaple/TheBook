@@ -1,0 +1,260 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared Primitive Helpers
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidProfile(data, userId) {
+      return data.ownerId == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.theme in ['light', 'dark']
+        && data.companionName is string && data.companionName.size() >= 1 && data.companionName.size() <= 40
+        && data.companionVibe in ['gentle', 'coach', 'calm']
+        && (!('miloAvatar' in data) || data.miloAvatar in ['boy', 'girl'])
+        && (!('rememberChats' in data) || data.rememberChats is bool)
+        && (!('storeChatHistory' in data) || data.storeChatHistory is bool)
+        && isValidOptionalString(data, 'dailyIntention', 280)
+        && isValidOptionalString(data, 'dailyIntentionDate', 20)
+        && (!('remindersEnabled' in data) || data.remindersEnabled is bool)
+        && isValidOptionalString(data, 'morningCheckInTime', 10)
+        && isValidOptionalString(data, 'eveningCheckInTime', 10)
+        && (!('customCategories' in data) || (data.customCategories is list && data.customCategories.size() <= 20 && (data.customCategories.size() == 0 || data.customCategories[0] is string)))
+        && (!('onboardingCompleted' in data) || data.onboardingCompleted is bool)
+        && isValidOptionalString(data, 'primaryPurpose', 80)
+        && isValidOptionalString(data, 'routinePreference', 80);
+    }
+
+    function isValidTask(data, userId) {
+      return data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && isValidOptionalString(data, 'notes', 1000)
+        && data.completed is bool
+        && data.priority in ['low', 'medium', 'high']
+        && data.category is string && data.category.size() <= 40
+        && isValidOptionalString(data, 'dueDate', 20)
+        && isValidOptionalString(data, 'dueTime', 10)
+        && data.recurring in ['none', 'daily', 'weekly', 'monthly']
+        && isValidOptionalString(data, 'completedAt', 40);
+    }
+
+    function isValidDiaryEntry(data, userId) {
+      return data.ownerId == userId
+        && isValidOptionalString(data, 'title', 140)
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 12000
+        && data.mode in ['quick', 'deep']
+        && data.mood in ['Happy', 'Fantastic', 'Calm', 'Romantic', 'Normal', 'Stressed', 'Tired', 'Lonely', 'Down', 'Angry', 'Excited', 'Anxious', 'Sad', 'Motivated', 'Neutral']
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 10 && (data.tags.size() == 0 || data.tags[0] is string)))
+        && data.entryDate is string && data.entryDate.size() <= 20
+        && data.entryTime is string && data.entryTime.size() <= 10;
+    }
+
+    function isValidHabit(data, userId) {
+      return data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.category is string && data.category.size() <= 40
+        && data.completedDates is list && data.completedDates.size() <= 120
+        && (data.completedDates.size() == 0 || data.completedDates[0] is string);
+    }
+
+    function isValidMessage(data, userId) {
+      return data.ownerId == userId
+        && data.role in ['user', 'assistant']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 6000;
+    }
+
+    function isValidReminder(data, userId) {
+      return data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.time is string && data.time.size() <= 10
+        && isValidOptionalString(data, 'date', 20)
+        && data.recurring in ['none', 'daily', 'weekdays', 'weekly']
+        && data.enabled is bool;
+    }
+
+    function isValidConnectedApp(data, userId) {
+      return data.ownerId == userId
+        && data.provider in ['spotify', 'strava', 'screentime']
+        && data.status in ['connected', 'disconnected', 'error', 'expired']
+        && isValidOptionalString(data, 'accountLabel', 120)
+        && (!('scopes' in data) || (data.scopes is list && data.scopes.size() <= 15 && (data.scopes.size() == 0 || data.scopes[0] is string)))
+        && isValidOptionalString(data, 'lastSyncAt', 40)
+        && isValidOptionalString(data, 'errorMessage', 300)
+        && data.retainDataOnDisconnect is bool
+        && (!('summaryJson' in data) || (data.summaryJson is string && data.summaryJson.size() <= 20000));
+    }
+
+    function isValidScreenTimeLog(data, userId) {
+      return data.ownerId == userId
+        && data.date is string && data.date.size() <= 20
+        && data.totalMinutes is number && data.totalMinutes >= 0 && data.totalMinutes <= 1440
+        && data.screenFreeMinutes is number && data.screenFreeMinutes >= 0 && data.screenFreeMinutes <= 1440
+        && data.source in ['manual', 'browser-session', 'android-companion', 'ios-companion']
+        && data.apps is list && data.apps.size() <= 20
+        && (data.apps.size() == 0 || data.apps[0] is map);
+    }
+
+    // User-scoped Profile & Preferences
+    match /users/{userId}/profile/{docId} {
+      allow get: if isOwner(userId) && isValidId(docId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isOwner(userId) && isValidId(docId)
+        && incoming().keys().hasAll(['ownerId', 'displayName', 'theme', 'companionName', 'companionVibe', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'displayName', 'theme', 'companionName', 'companionVibe', 'miloAvatar', 'rememberChats', 'storeChatHistory', 'dailyIntention', 'dailyIntentionDate', 'remindersEnabled', 'morningCheckInTime', 'eveningCheckInTime', 'customCategories', 'onboardingCompleted', 'primaryPurpose', 'routinePreference', 'createdAt', 'updatedAt'])
+        && isValidProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isOwner(userId) && isValidId(docId)
+        && isValidProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'theme', 'companionName', 'companionVibe', 'miloAvatar', 'rememberChats', 'storeChatHistory', 'dailyIntention', 'dailyIntentionDate', 'remindersEnabled', 'morningCheckInTime', 'eveningCheckInTime', 'customCategories', 'onboardingCompleted', 'primaryPurpose', 'routinePreference', 'updatedAt']);
+      allow delete: if isVerified() && isOwner(userId) && isValidId(docId);
+    }
+
+    // Tasks
+    match /users/{userId}/tasks/{taskId} {
+      allow get: if isOwner(userId) && isValidId(taskId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isOwner(userId) && isValidId(taskId)
+        && incoming().keys().hasAll(['ownerId', 'title', 'completed', 'priority', 'category', 'recurring', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'title', 'notes', 'completed', 'priority', 'category', 'dueDate', 'dueTime', 'recurring', 'completedAt', 'createdAt', 'updatedAt'])
+        && isValidTask(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isOwner(userId) && isValidId(taskId)
+        && isValidTask(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'completed', 'priority', 'category', 'dueDate', 'dueTime', 'recurring', 'completedAt', 'updatedAt']);
+      allow delete: if isVerified() && isOwner(userId) && isValidId(taskId);
+    }
+
+    // Private Diary Entries
+    match /users/{userId}/diaryEntries/{entryId} {
+      allow get: if isOwner(userId) && isValidId(entryId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isOwner(userId) && isValidId(entryId)
+        && incoming().keys().hasAll(['ownerId', 'body', 'mode', 'mood', 'entryDate', 'entryTime', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'title', 'body', 'mode', 'mood', 'tags', 'entryDate', 'entryTime', 'createdAt', 'updatedAt'])
+        && isValidDiaryEntry(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isOwner(userId) && isValidId(entryId)
+        && isValidDiaryEntry(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'mode', 'mood', 'tags', 'entryDate', 'entryTime', 'updatedAt']);
+      allow delete: if isVerified() && isOwner(userId) && isValidId(entryId);
+    }
+
+    // Daily Habits
+    match /users/{userId}/habits/{habitId} {
+      allow get: if isOwner(userId) && isValidId(habitId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isOwner(userId) && isValidId(habitId)
+        && incoming().keys().hasAll(['ownerId', 'name', 'category', 'completedDates', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'name', 'category', 'completedDates', 'createdAt', 'updatedAt'])
+        && isValidHabit(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isOwner(userId) && isValidId(habitId)
+        && isValidHabit(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'completedDates', 'updatedAt']);
+      allow delete: if isVerified() && isOwner(userId) && isValidId(habitId);
+    }
+
+    // AI Companion Messages
+    match /users/{userId}/companionMessages/{messageId} {
+      allow get: if isOwner(userId) && isValidId(messageId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isOwner(userId) && isValidId(messageId)
+        && incoming().keys().hasAll(['ownerId', 'role', 'text', 'createdAt'])
+        && incoming().keys().hasOnly(['ownerId', 'role', 'text', 'createdAt'])
+        && isValidMessage(incoming(), userId)
+        && incoming().createdAt == request.time;
+      allow delete: if isVerified() && isOwner(userId) && isValidId(messageId);
+    }
+
+    // Reminders
+    match /users/{userId}/reminders/{reminderId} {
+      allow get: if isOwner(userId) && isValidId(reminderId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isOwner(userId) && isValidId(reminderId)
+        && incoming().keys().hasAll(['ownerId', 'title', 'time', 'recurring', 'enabled', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'title', 'time', 'date', 'recurring', 'enabled', 'createdAt', 'updatedAt'])
+        && isValidReminder(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isOwner(userId) && isValidId(reminderId)
+        && isValidReminder(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'time', 'date', 'recurring', 'enabled', 'updatedAt']);
+      allow delete: if isVerified() && isOwner(userId) && isValidId(reminderId);
+    }
+
+    // Connected Apps (metadata & sanitized summaries only — never OAuth tokens)
+    match /users/{userId}/connectedApps/{provider} {
+      allow get: if isOwner(userId) && isValidId(provider);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isOwner(userId) && provider in ['spotify', 'strava', 'screentime']
+        && incoming().keys().hasAll(['ownerId', 'provider', 'status', 'retainDataOnDisconnect', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'provider', 'status', 'accountLabel', 'scopes', 'lastSyncAt', 'errorMessage', 'retainDataOnDisconnect', 'summaryJson', 'createdAt', 'updatedAt'])
+        && incoming().provider == provider
+        && isValidConnectedApp(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isOwner(userId) && provider in ['spotify', 'strava', 'screentime']
+        && isValidConnectedApp(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().provider == existing().provider
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'accountLabel', 'scopes', 'lastSyncAt', 'errorMessage', 'retainDataOnDisconnect', 'summaryJson', 'updatedAt']);
+      allow delete: if isVerified() && isOwner(userId) && provider in ['spotify', 'strava', 'screentime'];
+    }
+
+    // Daily Screen Time Logs (manual or native companion sync)
+    match /users/{userId}/screenTimeLogs/{dateKey} {
+      allow get: if isOwner(userId) && isValidId(dateKey);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isOwner(userId) && isValidId(dateKey)
+        && incoming().keys().hasAll(['ownerId', 'date', 'totalMinutes', 'screenFreeMinutes', 'source', 'apps', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'date', 'totalMinutes', 'screenFreeMinutes', 'source', 'apps', 'createdAt', 'updatedAt'])
+        && isValidScreenTimeLog(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isOwner(userId) && isValidId(dateKey)
+        && isValidScreenTimeLog(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'totalMinutes', 'screenFreeMinutes', 'source', 'apps', 'updatedAt']);
+      allow delete: if isVerified() && isOwner(userId) && isValidId(dateKey);
+    }
+  }
+}

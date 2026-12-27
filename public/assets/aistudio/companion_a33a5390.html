@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Book — Companion</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,600;1,400;1,600&family=Space+Grotesk:wght@500;600&family=Syne:wght@600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <div class="ambient-background">
+    <div class="glow-orb orb-1"></div>
+    <div class="glow-orb orb-2"></div>
+  </div>
+
+  <div class="site-wrapper">
+    <header class="top-navbar">
+      <a href="dashboard.html" class="nav-brand">The Book</a>
+      <nav>
+        <ul class="nav-menu">
+          <li><a href="dashboard.html" class="nav-link">Journal</a></li>
+          <li><a href="memories.html" class="nav-link">Memories</a></li>
+          <li><a href="habits.html" class="nav-link">Habits</a></li>
+          <li><a href="companion.html" class="nav-link active">AI Companion</a></li>
+        </ul>
+      </nav>
+    </header>
+
+    <main class="dash-card" style="display: grid; grid-template-columns: 1fr 2fr; gap: 32px;">
+      
+      <!-- Companion Config -->
+      <div style="border-right: 1px solid var(--card-border); padding-right: 24px;">
+        <h2 style="font-family: var(--font-title); font-size: 1.5rem; margin-bottom: 16px;">Companion Persona</h2>
+        
+        <div style="margin-bottom: 16px;">
+          <label style="font-size:0.85rem; color:var(--text-muted);">Companion Name</label>
+          <input type="text" id="companion-name" value="Milo" style="width:100%; padding:10px; border-radius:10px; border:1px solid var(--card-border); background:rgba(10,36,52,0.5); color:var(--text-light); margin-top:4px;" />
+        </div>
+
+        <div style="margin-bottom: 20px;">
+          <label style="font-size:0.85rem; color:var(--text-muted);">Personality Vibe</label>
+          <select id="companion-vibe" style="width:100%; padding:10px; border-radius:10px; border:1px solid var(--card-border); background:rgba(10,36,52,0.8); color:var(--text-light); margin-top:4px;">
+            <option value="gentle">🌿 Gentle Listener (Soft & Empathetic)</option>
+            <option value="coach">⚡ Productivity Coach (Encouraging & Direct)</option>
+            <option value="calm">☁️ Zen Philosopher (Reflective & Quiet)</option>
+          </select>
+        </div>
+
+        <button class="action-btn" style="width: 100%;" onclick="saveCompanionConfig()">Update Companion</button>
+      </div>
+
+      <!-- Chat Interface -->
+      <div style="display: flex; flex-direction: column; height: 420px;">
+        <div id="chat-messages" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:12px; padding-right:8px;">
+          <!-- Chat messages load here -->
+        </div>
+
+        <div style="display:flex; gap:10px; margin-top:16px;">
+          <input type="text" id="chat-input" placeholder="Talk to your companion..." style="flex:1; padding:12px; border-radius:12px; border:1px solid var(--card-border); background:rgba(10,36,52,0.5); color:var(--text-light); outline:none;" />
+          <button class="action-btn" onclick="sendChatMessage()">Send</button>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Book — Dashboard</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,600;1,400;1,600&family=Space+Grotesk:wght@500;600&family=Syne:wght@600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <div class="ambient-background">
+    <div class="glow-orb orb-1"></div>
+    <div class="glow-orb orb-2"></div>
+  </div>
+
+  <div class="site-wrapper">
+    <!-- Top Navigation Header -->
+    <header class="top-navbar">
+      <a href="dashboard.html" class="nav-brand">The Book</a>
+      <nav>
+        <ul class="nav-menu">
+          <li><a href="dashboard.html" class="nav-link active">Journal</a></li>
+          <li><a href="memories.html" class="nav-link">Memories</a></li>
+          <li><a href="habits.html" class="nav-link">Habits</a></li>
+          <li><a href="companion.html" class="nav-link">AI Companion</a></li>
+        </ul>
+      </nav>
+    </header>
+
+    <main class="dashboard-grid" style="display: grid; grid-template-columns: 1.8fr 1fr; gap: 32px;">
+      
+      <!-- Journaling Area -->
+      <section class="dash-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+          <span style="font-family: var(--font-ui); font-size: 0.85rem; color: var(--text-muted);">TODAY'S ENTRY</span>
+          
+          <!-- Mode Switcher -->
+          <div style="background: rgba(10,36,52,0.6); padding: 4px; border-radius: 12px; border: 1px solid var(--card-border);">
+            <button id="mode-quick" class="kaomoji-pill active" onclick="switchJournalMode('quick')">⚡ Quick Check-in</button>
+            <button id="mode-deep" class="kaomoji-pill" onclick="switchJournalMode('deep')">🌱 Deep Diary</button>
+          </div>
+        </div>
+
+        <!-- Aesthetic Mood State Picker -->
+        <div style="margin-bottom: 24px;">
+          <label style="font-family: var(--font-ui); font-size: 0.9rem; color: var(--text-light);">Current Vibe</label>
+          <div class="kaomoji-grid">
+            <button class="kaomoji-pill active" onclick="setVibe(this, 'Calm')">(⁠´⁠ー⁠`⁠) Peaceful</button>
+            <button class="kaomoji-pill" onclick="setVibe(this, 'Exhausted')">(⁠´⁠-⁠`⁠.⁠.⁠.⁠) Tired</button>
+            <button class="kaomoji-pill" onclick="setVibe(this, 'Anxious')">(⁠・⁠_⁠・⁠;⁠) Overwhelmed</button>
+            <button class="kaomoji-pill" onclick="setVibe(this, 'Focused')">(⁠•⁠̀⁠ᴗ⁠•⁠́⁠)⁠و Energized</button>
+            <button class="kaomoji-pill" onclick="setVibe(this, 'Grateful')">(⁠*⁠´⁠ω⁠｀⁠*⁠) Content</button>
+          </div>
+        </div>
+
+        <!-- Quick Form -->
+        <div id="form-quick">
+          <textarea id="input-quick" style="width:100%; height:110px; padding:16px; border-radius:16px; border:1px solid var(--card-border); background:rgba(10,36,52,0.5); color:var(--text-light); font-family:var(--font-body); font-size:1rem; outline:none; resize:none;" placeholder="Sum up today in one simple sentence..."></textarea>
+        </div>
+
+        <!-- Deep Form -->
+        <div id="form-deep" style="display: none;">
+          <textarea id="input-deep" style="width:100%; height:240px; padding:18px; border-radius:16px; border:1px solid var(--card-border); background:rgba(10,36,52,0.5); color:var(--text-light); font-family:var(--font-body); font-size:1rem; outline:none; resize:none;" placeholder="Write freely about your day, health, or thoughts. This is your safe space..."></textarea>
+        </div>
+
+        <button class="action-btn" style="width: 100%; margin-top: 20px;" onclick="saveJournalEntry()">Save to The Book</button>
+      </section>
+
+      <!-- Sidebar Log -->
+      <aside class="dash-card">
+        <h2 style="font-family: var(--font-title); font-size: 1.6rem; margin-bottom: 16px;">Past Pages</h2>
+        <div id="entry-feed" style="display: flex; flex-direction: column; gap: 14px; max-height: 480px; overflow-y: auto;">
+          <!-- Entries rendered dynamically -->
+        </div>
+      </aside>
+
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

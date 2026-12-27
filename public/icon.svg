@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#0d1016"/>
+  <rect x="44" y="44" width="424" height="424" rx="88" stroke="#f0e6d2" stroke-opacity="0.22" stroke-width="10"/>
+  <!-- Ambient tiny stars -->
+  <circle cx="110" cy="118" r="5" fill="#d9c598" opacity="0.8"/>
+  <circle cx="404" cy="396" r="4.5" fill="#d9c598" opacity="0.65"/>
+  <circle cx="132" cy="394" r="3.5" fill="#f0e6d2" opacity="0.5"/>
+  <!-- Interlocking TB monogram -->
+  <path d="M126 168H318M220 168V358" stroke="#f5f2eb" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M256 168H326C360 168 384 189 384 218C384 246 360 264 326 264H256M256 264H336C374 264 398 286 398 315C398 344 374 358 336 358H220" stroke="#f5f2eb" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Corner sparkle star -->
+  <path d="M394 108L401.5 130.5L424 138L401.5 145.5L394 168L386.5 145.5L364 138L386.5 130.5L394 108Z" fill="#d9c598"/>
+</svg>

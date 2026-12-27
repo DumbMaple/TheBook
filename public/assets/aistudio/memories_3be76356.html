@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Book — Memories</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,600;1,400;1,600&family=Space+Grotesk:wght@500;600&family=Syne:wght@600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <div class="ambient-background">
+    <div class="glow-orb orb-1"></div>
+    <div class="glow-orb orb-2"></div>
+  </div>
+
+  <div class="site-wrapper">
+    <header class="top-navbar">
+      <a href="dashboard.html" class="nav-brand">The Book</a>
+      <nav>
+        <ul class="nav-menu">
+          <li><a href="dashboard.html" class="nav-link">Journal</a></li>
+          <li><a href="memories.html" class="nav-link active">Memories</a></li>
+          <li><a href="habits.html" class="nav-link">Habits</a></li>
+          <li><a href="companion.html" class="nav-link">AI Companion</a></li>
+        </ul>
+      </nav>
+    </header>
+
+    <main class="dash-card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 28px;">
+        <div>
+          <h1 style="font-family: var(--font-title); font-size: 2.2rem;">Visual Memories (⁠✿⁠^⁠‿⁠^⁠)</h1>
+          <p style="color: var(--text-muted); font-size: 0.95rem;">Capture moments from your journey.</p>
+        </div>
+        <label class="action-btn" style="cursor: pointer;">
+          + Upload Photo
+          <input type="file" id="photo-input" accept="image/*" style="display: none;" onchange="uploadMemory(event)" />
+        </label>
+      </div>
+
+      <!-- Memories Grid -->
+      <div id="memory-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px;">
+        <!-- Memory cards render here -->
+      </div>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

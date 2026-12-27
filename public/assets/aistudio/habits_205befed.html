@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Book — Habits</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,600;1,400;1,600&family=Space+Grotesk:wght@500;600&family=Syne:wght@600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <div class="ambient-background">
+    <div class="glow-orb orb-1"></div>
+    <div class="glow-orb orb-2"></div>
+  </div>
+
+  <div class="site-wrapper">
+    <header class="top-navbar">
+      <a href="dashboard.html" class="nav-brand">The Book</a>
+      <nav>
+        <ul class="nav-menu">
+          <li><a href="dashboard.html" class="nav-link">Journal</a></li>
+          <li><a href="memories.html" class="nav-link">Memories</a></li>
+          <li><a href="habits.html" class="nav-link active">Habits</a></li>
+          <li><a href="companion.html" class="nav-link">AI Companion</a></li>
+        </ul>
+      </nav>
+    </header>
+
+    <main class="dash-card">
+      <h1 style="font-family: var(--font-title); font-size: 2.2rem; margin-bottom: 8px;">Daily Habits ᶻ 𝗯 𐰁</h1>
+      <p style="color: var(--text-muted); margin-bottom: 28px;">Small steps every day.</p>
+
+      <div style="display: flex; gap: 12px; margin-bottom: 28px;">
+        <input type="text" id="habit-name" placeholder="e.g., Drink 2L water, Read 5 pages..." style="flex:1; padding:14px; border-radius:14px; border:1px solid var(--card-border); background:rgba(10,36,52,0.5); color:var(--text-light); outline:none;" />
+        <button class="action-btn" onclick="addHabit()">Add Habit</button>
+      </div>
+
+      <div id="habit-list" style="display: flex; flex-direction: column; gap: 12px;">
+        <!-- Habit items load here -->
+      </div>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

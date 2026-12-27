@@ -1,0 +1,245 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-serif: "Playfair Display", Georgia, serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-hand: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-cream: #f7f3eb;
+  --color-warmwhite: #fffcf7;
+  --color-sage: #a8b5a0;
+  --color-olive: #747d61;
+  --color-olive-deep: #565e46;
+  --color-blush: #e8c9c2;
+  --color-brown: #8c7465;
+  --color-charcoal: #383a35;
+}
+
+:root {
+  --bg-canvas: #f2f5fa;
+  --bg-paper: rgba(255, 255, 255, 0.88);
+  --bg-paper-solid: #ffffff;
+  --bg-paper-soft: rgba(235, 241, 249, 0.86);
+  --border-hairline: rgba(30, 58, 95, 0.11);
+  --border-strong: rgba(30, 58, 95, 0.22);
+  --text-primary: #14213d;
+  --text-secondary: #384a66;
+  --text-muted: #607089;
+  --accent-olive: #1e3a5f;
+  --accent-olive-soft: rgba(30, 58, 95, 0.08);
+  --accent-sage: #2b5485;
+  --accent-blush: #b89448;
+  --accent-blush-soft: rgba(246, 241, 230, 0.92);
+  --accent-brown: #4f627d;
+  --paper-shadow: 0 10px 30px rgba(20, 39, 72, 0.08), 0 1px 3px rgba(20, 39, 72, 0.04);
+  --paper-shadow-hover: 0 16px 38px rgba(20, 39, 72, 0.13), 0 2px 6px rgba(20, 39, 72, 0.06);
+}
+
+.dark {
+  --bg-canvas: #05070b;
+  --bg-paper: rgba(11, 13, 18, 0.91);
+  --bg-paper-solid: #0d1016;
+  --bg-paper-soft: rgba(22, 27, 38, 0.9);
+  --border-hairline: rgba(232, 226, 214, 0.13);
+  --border-strong: rgba(232, 226, 214, 0.24);
+  --text-primary: #f5f2eb;
+  --text-secondary: #d0ccc3;
+  --text-muted: #9b9994;
+  --accent-olive: #f0e6d2;
+  --accent-olive-soft: rgba(240, 230, 210, 0.11);
+  --accent-sage: #d9c598;
+  --accent-blush: #dfb6a8;
+  --accent-blush-soft: rgba(18, 21, 30, 0.82);
+  --accent-brown: #c9c1b2;
+  --paper-shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
+  --paper-shadow-hover: 0 16px 40px rgba(0, 0, 0, 0.7);
+}
+
+@layer base {
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3 {
+    font-family: var(--font-serif);
+    text-wrap: balance;
+  }
+
+  button, a, input, select, textarea {
+    outline-offset: 2px;
+  }
+
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--accent-olive);
+  }
+}
+
+/* Crisp editorial paper card (no expensive per-frame backdrop blur over animated sky) */
+.paper-card {
+  background-color: var(--bg-paper);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--paper-shadow);
+  contain: layout style;
+  transition:
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms ease;
+}
+
+.paper-card-hover:hover {
+  box-shadow: var(--paper-shadow-hover);
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+}
+
+/* Lightweight GPU-only Starry Night drift keyframes (no rotate repaint) */
+@keyframes starryDrift {
+  0% {
+    transform: scale(1.06) translate3d(0%, 0%, 0);
+  }
+  50% {
+    transform: scale(1.11) translate3d(-1.8%, -1.4%, 0);
+  }
+  100% {
+    transform: scale(1.06) translate3d(0%, 0%, 0);
+  }
+}
+
+@keyframes starTwinkle {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes doodleFloat {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(4deg);
+  }
+}
+
+@keyframes doodleSway {
+  0%, 100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+
+.animate-starry-drift {
+  animation: starryDrift 52s ease-in-out infinite;
+  transform: translateZ(0);
+}
+
+.animate-twinkle {
+  animation: starTwinkle 4.4s ease-in-out infinite;
+}
+
+.animate-doodle-float {
+  animation: doodleFloat 4.8s ease-in-out infinite;
+}
+
+.animate-doodle-sway {
+  animation: doodleSway 6s ease-in-out infinite;
+}
+
+/* Lined notebook texture for Deep Diary */
+.lined-paper {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 31px,
+    var(--border-hairline) 31px,
+    var(--border-hairline) 32px
+  );
+  line-height: 32px;
+}
+
+/* Subtle bullet-journal dot-grid stationery texture for Mood in Pixels */
+.dot-grid-paper {
+  background-color: var(--bg-paper-solid);
+  background-image: radial-gradient(rgba(30, 58, 95, 0.16) 0.9px, transparent 0.9px);
+  background-size: 16px 16px;
+}
+.dark .dot-grid-paper {
+  background-image: radial-gradient(rgba(232, 226, 214, 0.14) 0.9px, transparent 0.9px);
+}
+
+/* Traffic-light task colors (Red = high, Yellow = medium, Green = low) */
+.task-priority-high {
+  border-color: rgba(239, 68, 68, 0.36);
+  background-color: rgba(239, 68, 68, 0.07);
+}
+.dark .task-priority-high {
+  border-color: rgba(248, 113, 113, 0.38);
+  background-color: rgba(239, 68, 68, 0.11);
+}
+
+.task-priority-medium {
+  border-color: rgba(234, 179, 8, 0.42);
+  background-color: rgba(234, 179, 8, 0.08);
+}
+.dark .task-priority-medium {
+  border-color: rgba(250, 204, 21, 0.36);
+  background-color: rgba(234, 179, 8, 0.11);
+}
+
+.task-priority-low {
+  border-color: rgba(34, 197, 94, 0.36);
+  background-color: rgba(34, 197, 94, 0.07);
+}
+.dark .task-priority-low {
+  border-color: rgba(74, 222, 128, 0.34);
+  background-color: rgba(34, 197, 94, 0.1);
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-starry-drift,
+  .animate-twinkle,
+  .animate-doodle-float,
+  .animate-doodle-sway {
+    animation: none !important;
+  }
+}

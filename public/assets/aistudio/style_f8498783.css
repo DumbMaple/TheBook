@@ -1,0 +1,414 @@
+:root {
+  /* Venice Blue & Merino Swatch Palette */
+  --bg-main: #16587B;                     /* Venice Blue background */
+  --card-bg: rgba(15, 50, 72, 0.85);      /* Deep ocean glass card background */
+  --card-border: rgba(132, 179, 206, 0.45);/* Rock Blue (#84B3CE) borders */
+  
+  --text-light: #F5EEDD;                  /* Merino (#F5EEDD) primary text */
+  --text-muted: #A1C6DC;                  /* Brighter Rock Blue for subtext */
+  
+  --accent-blue: #84B3CE;                 /* Rock Blue accent */
+  --accent-cream: #F5EEDD;                /* Merino cream accent & primary buttons */
+  --accent-glow: #226E96;                 /* Ambient background glow */
+
+  /* Font System */
+  --font-brand: 'Playfair Display', Georgia, serif;
+  --font-title: 'Syne', sans-serif;
+  --font-ui: 'Space Grotesk', sans-serif;
+  --font-body: 'Outfit', -apple-system, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--bg-main);
+  color: var(--text-light);
+  font-family: var(--font-body);
+  font-size: 17px;
+  line-height: 1.6;
+  min-height: 100vh;
+  position: relative;
+  padding: 32px 24px;
+  overflow-x: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+/* Ambient Animated Glow Orbs */
+.ambient-background {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  z-index: 0; pointer-events: none;
+}
+
+.glow-orb {
+  position: absolute; border-radius: 50%; filter: blur(100px); opacity: 0.4;
+  animation: floatOrb 12s infinite alternate ease-in-out;
+}
+.orb-1 { width: 500px; height: 500px; background: var(--accent-blue); top: -80px; left: -80px; }
+.orb-2 { width: 550px; height: 550px; background: var(--accent-glow); bottom: -80px; right: -80px; animation-delay: -6s; }
+
+@keyframes floatOrb {
+  0% { transform: translate(0, 0) scale(1); }
+  100% { transform: translate(40px, 50px) scale(1.1); }
+}
+
+/* ==========================================================================
+   AUTHENTICATION PAGE STYLES (index.html)
+   ========================================================================== */
+
+.auth-wrapper {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: auto;
+}
+
+.brand-header {
+  text-align: center;
+  margin-bottom: 28px;
+}
+
+.brand-tag {
+  font-family: var(--font-ui);
+  font-size: 0.8rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.brand-title {
+  font-family: var(--font-brand);
+  font-size: 3.2rem;
+  font-weight: 400;
+  color: var(--text-light);
+  margin-top: 4px;
+  font-style: italic;
+}
+
+/* Glassmorphism Auth Card */
+.auth-card {
+  width: 100%;
+  background: var(--card-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1.5px solid var(--card-border);
+  border-radius: 28px;
+  padding: 36px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+  animation: cardFadeUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Tab Switcher */
+.tab-group {
+  display: flex;
+  background-color: rgba(10, 36, 52, 0.6);
+  border-radius: 14px;
+  padding: 4px;
+  margin-bottom: 28px;
+  border: 1px solid var(--card-border);
+}
+
+.tab-btn {
+  flex: 1;
+  padding: 12px;
+  border: none;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.tab-btn.active {
+  background: var(--accent-blue);
+  color: var(--bg-main);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+}
+
+/* Auth Forms */
+.form-content {
+  display: none;
+  flex-direction: column;
+  gap: 20px;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.form-content.active {
+  display: flex;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.form-subtitle {
+  font-size: 0.95rem;
+  color: var(--text-muted);
+  text-align: center;
+  margin-bottom: 4px;
+}
+
+.input-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+label {
+  font-family: var(--font-ui);
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-light);
+}
+
+.forgot-link {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.forgot-link:hover {
+  text-decoration: underline;
+  color: var(--text-light);
+}
+
+input[type="text"],
+input[type="email"],
+input[type="password"] {
+  width: 100%;
+  padding: 14px 18px;
+  border-radius: 14px;
+  border: 1px solid var(--card-border);
+  background-color: rgba(10, 36, 52, 0.5);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  color: var(--text-light);
+  outline: none;
+  transition: all 0.2s ease;
+}
+
+input[type="text"]::placeholder,
+input[type="email"]::placeholder,
+input[type="password"]::placeholder {
+  color: rgba(161, 198, 220, 0.5);
+}
+
+input:focus {
+  border-color: var(--accent-cream);
+  background-color: rgba(10, 36, 52, 0.85);
+  box-shadow: 0 0 0 3px rgba(132, 179, 206, 0.25);
+}
+
+/* Custom Checkbox */
+.checkbox-container {
+  margin-top: 4px;
+}
+
+.custom-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.custom-checkbox input {
+  display: none;
+}
+
+.checkmark {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1px solid var(--card-border);
+  background-color: rgba(10, 36, 52, 0.5);
+  position: relative;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.custom-checkbox input:checked ~ .checkmark {
+  background-color: var(--accent-cream);
+  border-color: var(--accent-cream);
+}
+
+.checkmark::after {
+  content: "";
+  position: absolute;
+  display: none;
+  left: 7px;
+  top: 3px;
+  width: 4px;
+  height: 9px;
+  border: solid var(--bg-main);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.custom-checkbox input:checked ~ .checkmark::after {
+  display: block;
+}
+
+.checkbox-label {
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+/* Primary Action Buttons */
+.submit-btn {
+  margin-top: 8px;
+  width: 100%;
+  padding: 16px;
+  border-radius: 14px;
+  border: none;
+  background-color: var(--accent-cream);
+  color: var(--bg-main);
+  font-family: var(--font-ui);
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.submit-btn:hover {
+  background-color: #E2D9C5;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.submit-btn:active {
+  transform: scale(0.99);
+}
+
+/* ==========================================================================
+   MULTI-PAGE DASHBOARD & APP STYLES
+   ========================================================================== */
+
+.site-wrapper {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.top-navbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 36px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--card-border);
+}
+
+.nav-brand {
+  font-family: var(--font-brand);
+  font-size: 2.4rem;
+  font-style: italic;
+  color: var(--text-light);
+  text-decoration: none;
+}
+
+.nav-menu {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  list-style: none;
+}
+
+.nav-link {
+  color: var(--text-muted);
+  text-decoration: none;
+  font-family: var(--font-ui);
+  font-size: 0.95rem;
+  font-weight: 500;
+  transition: all 0.2s ease;
+  padding: 8px 16px;
+  border-radius: 20px;
+}
+
+.nav-link:hover, .nav-link.active {
+  color: var(--text-light);
+  background: rgba(132, 179, 206, 0.2);
+}
+
+.dash-card {
+  background: var(--card-bg);
+  backdrop-filter: blur(20px);
+  border: 1.5px solid var(--card-border);
+  border-radius: 28px;
+  padding: 40px;
+  box-shadow: 0 15px 40px rgba(0, 0, 0, 0.25);
+  animation: cardFadeUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes cardFadeUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.action-btn {
+  padding: 14px 24px;
+  border-radius: 14px;
+  border: none;
+  background: var(--accent-cream);
+  color: var(--bg-main);
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.action-btn:hover {
+  background: #E2D9C5;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.kaomoji-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.kaomoji-pill {
+  padding: 10px 18px;
+  border-radius: 24px;
+  border: 1px solid var(--card-border);
+  background: rgba(10, 36, 52, 0.5);
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  color: var(--text-light);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.kaomoji-pill.active, .kaomoji-pill:hover {
+  background: var(--accent-cream);
+  color: var(--bg-main);
+  border-color: var(--accent-cream);
+  font-weight: 600;
+}

@@ -1,0 +1,180 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user preferences, daily intention, and companion customization.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "companionName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "companionVibe": { "type": "string", "enum": ["gentle", "coach", "calm"] },
+        "miloAvatar": { "type": "string", "enum": ["boy", "girl"] },
+        "rememberChats": { "type": "boolean" },
+        "storeChatHistory": { "type": "boolean" },
+        "dailyIntention": { "type": "string", "maxLength": 280 },
+        "dailyIntentionDate": { "type": "string", "maxLength": 20 },
+        "remindersEnabled": { "type": "boolean" },
+        "morningCheckInTime": { "type": "string", "maxLength": 10 },
+        "eveningCheckInTime": { "type": "string", "maxLength": 10 },
+        "customCategories": { "type": "array", "description": "Up to 20 category names." },
+        "onboardingCompleted": { "type": "boolean" },
+        "primaryPurpose": { "type": "string", "maxLength": 80 },
+        "routinePreference": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "displayName", "theme", "companionName", "companionVibe", "createdAt", "updatedAt"]
+    },
+    "TaskItem": {
+      "title": "TaskItem",
+      "description": "Personal task and daily planner item.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "completed": { "type": "boolean" },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "category": { "type": "string", "maxLength": 40 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "dueTime": { "type": "string", "maxLength": 10 },
+        "recurring": { "type": "string", "enum": ["none", "daily", "weekly", "monthly"] },
+        "completedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "completed", "priority", "category", "recurring", "createdAt", "updatedAt"]
+    },
+    "DiaryEntry": {
+      "title": "DiaryEntry",
+      "description": "Private personal diary entry never shared with AI unless explicitly chosen.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 140 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 12000 },
+        "mode": { "type": "string", "enum": ["quick", "deep"] },
+        "mood": { "type": "string", "enum": ["Happy", "Fantastic", "Calm", "Romantic", "Normal", "Stressed", "Tired", "Lonely", "Down", "Angry", "Excited", "Anxious", "Sad", "Motivated", "Neutral"] },
+        "tags": { "type": "array", "description": "Up to 10 tags." },
+        "entryDate": { "type": "string", "maxLength": 20 },
+        "entryTime": { "type": "string", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "body", "mode", "mood", "entryDate", "entryTime", "createdAt", "updatedAt"]
+    },
+    "HabitItem": {
+      "title": "HabitItem",
+      "description": "Daily habit with completed YYYY-MM-DD history.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "maxLength": 40 },
+        "completedDates": { "type": "array", "description": "Up to 120 YYYY-MM-DD strings." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "category", "completedDates", "createdAt", "updatedAt"]
+    },
+    "CompanionMessage": {
+      "title": "CompanionMessage",
+      "description": "Conversation history message with AI Companion.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 6000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "role", "text", "createdAt"]
+    },
+    "ReminderItem": {
+      "title": "ReminderItem",
+      "description": "Custom reminder and gentle daily check-in schedule.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "time": { "type": "string", "maxLength": 10 },
+        "date": { "type": "string", "maxLength": 20 },
+        "recurring": { "type": "string", "enum": ["none", "daily", "weekdays", "weekly"] },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "time", "recurring", "enabled", "createdAt", "updatedAt"]
+    },
+    "ConnectedApp": {
+      "title": "ConnectedApp",
+      "description": "Per-user connected integration metadata and non-secret synced summaries (never OAuth tokens).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "provider": { "type": "string", "enum": ["spotify", "strava", "screentime"] },
+        "status": { "type": "string", "enum": ["connected", "disconnected", "error", "expired"] },
+        "accountLabel": { "type": "string", "maxLength": 120 },
+        "scopes": { "type": "array", "description": "Up to 15 authorized permission scopes." },
+        "lastSyncAt": { "type": "string", "maxLength": 40 },
+        "errorMessage": { "type": "string", "maxLength": 300 },
+        "retainDataOnDisconnect": { "type": "boolean" },
+        "summaryJson": { "type": "string", "maxLength": 20000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "provider", "status", "retainDataOnDisconnect", "createdAt", "updatedAt"]
+    },
+    "ScreenTimeLog": {
+      "title": "ScreenTimeLog",
+      "description": "Daily Screen Time log (manual entry or future native companion app sync).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20 },
+        "totalMinutes": { "type": "number" },
+        "screenFreeMinutes": { "type": "number" },
+        "source": { "type": "string", "enum": ["manual", "browser-session", "android-companion", "ios-companion"] },
+        "apps": { "type": "array", "description": "Up to 20 app usage entries." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "date", "totalMinutes", "screenFreeMinutes", "source", "apps", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{docId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Stores private user profile and preferences."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/TaskItem" },
+      "description": "Stores the user's tasks and daily planner items."
+    },
+    "/users/{userId}/diaryEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/DiaryEntry" },
+      "description": "Stores the user's private diary entries."
+    },
+    "/users/{userId}/habits/{habitId}": {
+      "schema": { "$ref": "#/entities/HabitItem" },
+      "description": "Stores the user's daily habits."
+    },
+    "/users/{userId}/companionMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/CompanionMessage" },
+      "description": "Stores chat messages with the AI companion."
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/ReminderItem" },
+      "description": "Stores custom reminders."
+    },
+    "/users/{userId}/connectedApps/{provider}": {
+      "schema": { "$ref": "#/entities/ConnectedApp" },
+      "description": "Stores non-secret connected app metadata and synced activity summaries."
+    },
+    "/users/{userId}/screenTimeLogs/{dateKey}": {
+      "schema": { "$ref": "#/entities/ScreenTimeLog" },
+      "description": "Stores daily screen time summaries synced across devices."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "The Book",
+  "description": "A little more organised, a little more you. A calm, scrapbook-inspired personal planner, private diary, and AI companion.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
