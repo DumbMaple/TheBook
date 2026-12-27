@@ -13,6 +13,7 @@ import {
   CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Home,
   Link2,
   Menu,
@@ -32,6 +33,7 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { TaskModal, type TaskFormPayload } from './components/TaskModal';
 import { TBLogo } from './components/Doodles';
 import { MiloAvatar, readMiloAvatar } from './components/MiloAvatar';
+import { SpotifyIcon, StravaIcon } from './components/IntegrationIcons';
 import { StarryBackground } from './components/StarryBackground';
 import { PAPER_EASE, PageShellTransition, ScrollProgressBar } from './components/MotionPrimitives';
 import { HomeView } from './components/views/HomeView';
@@ -39,13 +41,15 @@ import { TasksView } from './components/views/TasksView';
 import { DiaryView } from './components/views/DiaryView';
 import { CompanionView } from './components/views/CompanionView';
 import { CalendarView } from './components/views/CalendarView';
+import { ScreenTimeView } from './components/views/ScreenTimeView';
+import { SpotifyView } from './components/views/SpotifyView';
+import { StravaView } from './components/views/StravaView';
 import { InsightsView } from './components/views/InsightsView';
 import { SettingsView } from './components/views/SettingsView';
 import { AuthScreens } from './components/auth/AuthScreens';
 import { OnboardingScreen } from './components/auth/OnboardingScreen';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import { SidebarConnectedApps } from './components/ConnectedAppsPanels';
 import { todayISO } from './utils/planner';
 
 const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
@@ -54,6 +58,7 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentTyp
   { id: 'diary', label: 'My Diary', icon: BookOpen },
   { id: 'companion', label: 'Milo', icon: MessageCircle },
   { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+  { id: 'screentime', label: 'Screen Time', icon: Clock },
   { id: 'insights', label: 'Insights', icon: BarChart3 },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
@@ -97,7 +102,9 @@ function BookAppShell() {
   const { section, navigateTo, pushOverlay, closeOverlay } = useNavigationHistory(syncOverlayFromHistory);
 
   const unreadCount = store.notifications.filter((n) => !n.read).length;
-  const connectedCount = Object.values(connected.records).filter((r) => r.status === 'connected').length;
+  const spotifyConnected = connected.records.spotify.status === 'connected';
+  const stravaConnected = connected.records.strava.status === 'connected';
+  const connectedCount = (spotifyConnected ? 1 : 0) + (stravaConnected ? 1 : 0);
 
   const openNewTask = (dateIso?: string) => {
     setEditingTask(null);
@@ -355,11 +362,47 @@ function BookAppShell() {
             );
           })}
 
-          <SidebarConnectedApps
-            records={connected.records}
-            collapsed={sidebarCollapsed}
-            onOpenConnections={handleOpenConnections}
-          />
+          {/* First-class Spotify & Strava main nav items — shown dynamically once connected */}
+          {(spotifyConnected || stravaConnected) && (
+            <div className="pt-3 mt-3 border-t border-[var(--border-hairline)] space-y-1">
+              {spotifyConnected && (
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('spotify')}
+                  title={sidebarCollapsed ? 'Spotify' : undefined}
+                  aria-current={section === 'spotify' ? 'page' : undefined}
+                  className={`w-full flex items-center ${
+                    sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
+                  } py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+                    section === 'spotify'
+                      ? 'bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <SpotifyIcon className="h-4 w-4 shrink-0" />
+                  {!sidebarCollapsed && <span>Spotify</span>}
+                </button>
+              )}
+              {stravaConnected && (
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('strava')}
+                  title={sidebarCollapsed ? 'Strava' : undefined}
+                  aria-current={section === 'strava' ? 'page' : undefined}
+                  className={`w-full flex items-center ${
+                    sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
+                  } py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+                    section === 'strava'
+                      ? 'bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <StravaIcon className="h-4 w-4 shrink-0" />
+                  {!sidebarCollapsed && <span>Strava</span>}
+                </button>
+              )}
+            </div>
+          )}
         </nav>
 
         {/* Sidebar Profile Section */}
@@ -554,6 +597,7 @@ function BookAppShell() {
 
               {section === 'diary' && (
                 <DiaryView
+                  uid={store.user?.uid}
                   entries={store.diaryEntries}
                   memories={store.memories}
                   companionName={store.profile.companionName}
@@ -583,6 +627,7 @@ function BookAppShell() {
 
               {section === 'calendar' && (
                 <CalendarView
+                  uid={store.user?.uid}
                   tasks={store.tasks}
                   onToggleTask={(id) => void store.toggleTask(id)}
                   onOpenNewTaskForDate={(dateIso) => openNewTask(dateIso)}
@@ -594,6 +639,50 @@ function BookAppShell() {
                     pushOverlay('calendar-day');
                   }}
                   onCloseMobileSheet={() => closeOverlay('calendar-day')}
+                />
+              )}
+
+              {section === 'screentime' && (
+                <ScreenTimeView
+                  uid={store.user?.uid}
+                  record={connected.records.screentime}
+                  screenTimeLogs={connected.screenTimeLogs}
+                  todayScreenTimeLog={connected.todayScreenTimeLog}
+                  browserSessionMinutes={connected.browserSessionMinutes}
+                  onEnableScreenTime={connected.enableScreenTimeTracking}
+                  onSaveScreenTimeLog={connected.saveScreenTimeLog}
+                  onDeleteScreenTimeLog={connected.deleteScreenTimeLog}
+                />
+              )}
+
+              {section === 'spotify' && (
+                <SpotifyView
+                  uid={store.user?.uid}
+                  record={connected.records.spotify}
+                  busy={connected.busyProvider === 'spotify'}
+                  error={connected.error}
+                  notice={connected.notice}
+                  onSync={() => connected.syncProvider('spotify')}
+                  onDisconnect={async () => {
+                    await connected.disconnectProvider('spotify');
+                    handleNavigate('settings');
+                  }}
+                  onReconnect={() => connected.connectOAuth('spotify')}
+                />
+              )}
+
+              {section === 'strava' && (
+                <StravaView
+                  record={connected.records.strava}
+                  busy={connected.busyProvider === 'strava'}
+                  error={connected.error}
+                  notice={connected.notice}
+                  onSync={() => connected.syncProvider('strava')}
+                  onDisconnect={async () => {
+                    await connected.disconnectProvider('strava');
+                    handleNavigate('settings');
+                  }}
+                  onReconnect={() => connected.connectOAuth('strava')}
                 />
               )}
 
@@ -643,6 +732,7 @@ function BookAppShell() {
                     onEnableScreenTime: connected.enableScreenTimeTracking,
                     onSaveScreenTimeLog: connected.saveScreenTimeLog,
                     onDeleteScreenTimeLog: connected.deleteScreenTimeLog,
+                    onOpenSection: (target) => handleNavigate(target),
                   }}
                   focusConnectionsToken={focusConnectionsToken}
                 />
@@ -690,7 +780,13 @@ function BookAppShell() {
           aria-expanded={moreOpen}
           aria-label="More options"
           className={`flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[11px] font-medium transition-colors ${
-            moreOpen || section === 'companion' || section === 'insights' || section === 'settings'
+            moreOpen ||
+            section === 'companion' ||
+            section === 'screentime' ||
+            section === 'spotify' ||
+            section === 'strava' ||
+            section === 'insights' ||
+            section === 'settings'
               ? 'text-[var(--accent-sage)]'
               : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
           }`}
@@ -758,6 +854,70 @@ function BookAppShell() {
                     </span>
                   </span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('screentime')}
+                  className={`flex min-h-[54px] w-full items-center gap-3.5 rounded-2xl px-3.5 py-2.5 text-left transition-colors ${
+                    section === 'screentime'
+                      ? 'bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
+                      : 'text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]'
+                  }`}
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-paper-soft)] text-[var(--accent-sage)]">
+                    <Clock className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-medium leading-tight">Screen Time</span>
+                    <span className="block text-[12px] text-[var(--text-muted)]">
+                      Daily logs &amp; Zen Mode focus
+                    </span>
+                  </span>
+                </button>
+
+                {spotifyConnected && (
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('spotify')}
+                    className={`flex min-h-[54px] w-full items-center gap-3.5 rounded-2xl px-3.5 py-2.5 text-left transition-colors ${
+                      section === 'spotify'
+                        ? 'bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
+                        : 'text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]'
+                    }`}
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-paper-soft)]">
+                      <SpotifyIcon className="h-5 w-5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[15px] font-medium leading-tight">Spotify</span>
+                      <span className="block text-[12px] text-[var(--text-muted)]">
+                        Playlists, insights &amp; alarms
+                      </span>
+                    </span>
+                  </button>
+                )}
+
+                {stravaConnected && (
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('strava')}
+                    className={`flex min-h-[54px] w-full items-center gap-3.5 rounded-2xl px-3.5 py-2.5 text-left transition-colors ${
+                      section === 'strava'
+                        ? 'bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
+                        : 'text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]'
+                    }`}
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-paper-soft)]">
+                      <StravaIcon className="h-5 w-5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[15px] font-medium leading-tight">Strava</span>
+                      <span className="block text-[12px] text-[var(--text-muted)]">
+                        Activities &amp; weekly trends
+                      </span>
+                    </span>
+                  </button>
+                )}
 
                 <button
                   type="button"

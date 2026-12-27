@@ -331,9 +331,11 @@ async function fetchSpotifySummary(uid: string) {
     playedAt: string;
     url: string;
     durationMs: number;
+    imageUrl?: string;
   }> = [];
+  const artistIds = new Set<string>();
 
-  const recentResp = await fetch('https://api.spotify.com/v1/me/player/recently-played?limit=10', { headers });
+  const recentResp = await fetch('https://api.spotify.com/v1/me/player/recently-played?limit=50', { headers });
   if (recentResp.ok) {
     const recentData = (await recentResp.json()) as {
       items?: Array<{
@@ -343,8 +345,8 @@ async function fetchSpotifySummary(uid: string) {
           name?: string;
           duration_ms?: number;
           external_urls?: { spotify?: string };
-          artists?: Array<{ name?: string }>;
-          album?: { name?: string };
+          artists?: Array<{ id?: string; name?: string }>;
+          album?: { name?: string; images?: Array<{ url?: string; width?: number }> };
         };
       }>;
     };
@@ -357,6 +359,10 @@ async function fetchSpotifySummary(uid: string) {
       if (seen.has(key)) continue;
       seen.add(key);
       const url = String(t.external_urls?.spotify || '');
+      const firstArtistId = t.artists?.[0]?.id;
+      if (firstArtistId && artistIds.size < 50) artistIds.add(String(firstArtistId));
+      const rawImg = String(t.album?.images?.[1]?.url || t.album?.images?.[0]?.url || '');
+      const imageUrl = rawImg.startsWith('https://i.scdn.co/') ? rawImg : undefined;
       recentTracks.push({
         id: t.id,
         name: t.name.slice(0, 120),
@@ -365,10 +371,41 @@ async function fetchSpotifySummary(uid: string) {
         playedAt,
         url: url.startsWith('https://open.spotify.com/') ? url : '',
         durationMs: Number(t.duration_ms) || 0,
+        ...(imageUrl ? { imageUrl } : {}),
       });
     }
   } else if (recentResp.status === 403) {
     notes.push('Recently played tracks are restricted on this Spotify app tier.');
+  }
+
+  // Optional batched genre lookup (gracefully skipped on 403/newer dev-mode restrictions)
+  let genres: string[] = [];
+  if (artistIds.size > 0) {
+    try {
+      const idsParam = Array.from(artistIds).slice(0, 50).join(',');
+      const artistsResp = await fetch(`https://api.spotify.com/v1/artists?ids=${encodeURIComponent(idsParam)}`, {
+        headers,
+      });
+      if (artistsResp.ok) {
+        const artistData = (await artistsResp.json()) as {
+          artists?: Array<{ genres?: string[] }>;
+        };
+        const genreCounts = new Map<string, number>();
+        for (const a of artistData.artists || []) {
+          for (const g of a?.genres || []) {
+            const clean = String(g).trim().slice(0, 40);
+            if (!clean) continue;
+            genreCounts.set(clean, (genreCounts.get(clean) || 0) + 1);
+          }
+        }
+        genres = Array.from(genreCounts.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 8)
+          .map(([g]) => g);
+      }
+    } catch {
+      // Optional enrichment failure never blocks sync
+    }
   }
 
   let playlists: Array<{
@@ -414,8 +451,11 @@ async function fetchSpotifySummary(uid: string) {
     if (!t.artist || t.artist === 'Unknown') continue;
     artistCounts.set(t.artist, (artistCounts.get(t.artist) || 0) + 1);
   }
-  const topArtist =
-    Array.from(artistCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+  const topArtists = Array.from(artistCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([name, count]) => ({ name, count }));
+  const topArtist = topArtists[0]?.name || '';
 
   return {
     ok: true as const,
@@ -427,6 +467,8 @@ async function fetchSpotifySummary(uid: string) {
       playlists,
       totalRecentMinutes,
       topArtist,
+      topArtists,
+      ...(genres.length > 0 ? { genres } : {}),
       partialAccessNote: notes.length ? notes.join(' ') : undefined,
     },
   };
@@ -719,6 +761,72 @@ export function mountIntegrationRoutes(
         .send(renderOAuthCallbackHtml(false, provider, 'Token exchange failed. Check client credentials.'));
     }
   });
+
+  // Spotify track search proxy for Spotify Alarm picker
+  app.get(
+    '/api/integrations/spotify/search',
+    rateLimiter,
+    requireVerifiedFirebaseAuth,
+    async (req: AuthenticatedRequest, res) => {
+      const q = typeof req.query['q'] === 'string' ? req.query['q'].trim().slice(0, 100) : '';
+      if (!q) {
+        res.status(400).json({ error: 'Enter a song or artist to search.' });
+        return;
+      }
+      const uid = req.authUid || '';
+      const token = await getValidAccessToken(uid, 'spotify');
+      if (!token) {
+        res.status(401).json({ error: 'Connect Spotify first to search tracks.' });
+        return;
+      }
+      try {
+        const searchResp = await fetch(
+          `https://api.spotify.com/v1/search?type=track&limit=10&q=${encodeURIComponent(q)}`,
+          { headers: { Authorization: `Bearer ${token.accessToken}` } },
+        );
+        if (!searchResp.ok) {
+          res.status(searchResp.status === 401 ? 401 : 502).json({
+            error:
+              searchResp.status === 401
+                ? 'Spotify access expired. Please reconnect.'
+                : 'Spotify search is unavailable right now.',
+          });
+          return;
+        }
+        const data = (await searchResp.json()) as {
+          tracks?: {
+            items?: Array<{
+              id?: string;
+              name?: string;
+              duration_ms?: number;
+              external_urls?: { spotify?: string };
+              artists?: Array<{ name?: string }>;
+              album?: { name?: string; images?: Array<{ url?: string }> };
+            }>;
+          };
+        };
+        const tracks = (data.tracks?.items || [])
+          .filter((t) => Boolean(t?.id && t?.name))
+          .map((t) => {
+            const rawImg = String(t.album?.images?.[1]?.url || t.album?.images?.[0]?.url || '');
+            const url = String(t.external_urls?.spotify || '');
+            return {
+              id: String(t.id),
+              name: String(t.name).slice(0, 120),
+              artist: (t.artists || []).map((a) => a.name).filter(Boolean).join(', ').slice(0, 120) || 'Unknown',
+              album: String(t.album?.name || '').slice(0, 120),
+              durationMs: Number(t.duration_ms) || 0,
+              url: url.startsWith('https://open.spotify.com/') ? url : '',
+              imageUrl: rawImg.startsWith('https://i.scdn.co/') ? rawImg : '',
+            };
+          });
+        res.json({ tracks });
+      } catch (err) {
+        console.error('[spotify/search error]', err instanceof Error ? err.message : String(err));
+        res.status(500).json({ error: 'Could not reach Spotify search right now.' });
+      }
+    },
+  );
 
   // Sync data from provider API using server-side encrypted token
   app.post(

@@ -12,6 +12,11 @@ import {
 } from '../../utils/planner';
 import { StarDoodle } from '../Doodles';
 import { PAPER_EASE, ScrollReveal } from '../MotionPrimitives';
+import {
+  saveCalendarNoteCloud,
+  subscribeCalendarNote,
+  type CloudSyncState,
+} from '../../utils/cloudSync';
 
 type CalendarMode = 'month' | 'week' | 'year';
 
@@ -52,6 +57,7 @@ function taskCardClass(t: TaskItem, today: string): string {
 }
 
 export function CalendarView({
+  uid,
   tasks,
   onToggleTask,
   onOpenNewTaskForDate,
@@ -61,6 +67,7 @@ export function CalendarView({
   onOpenMobileSheet,
   onCloseMobileSheet,
 }: {
+  uid?: string;
   tasks: TaskItem[];
   onToggleTask: (id: string) => void;
   onOpenNewTaskForDate: (dateIso: string) => void;
@@ -88,9 +95,10 @@ export function CalendarView({
   );
   const weekDays = useMemo(() => getWeekDays(anchorDate), [anchorDate]);
 
-  // Monthly notes persisted locally per YYYY-MM with 350ms debounced autosave
+  // Monthly notes cloud-synced via Firestore (with safe local cache fallback)
   const [noteText, setNoteText] = useState<string>(() => readMonthlyNote(monthKey));
-  const [noteStatus, setNoteStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [noteStatus, setNoteStatus] = useState<'idle' | 'saving' | 'synced' | 'offline' | 'error'>('idle');
+  const [noteSyncMsg, setNoteSyncMsg] = useState('');
   const saveTimerRef = useRef<number | null>(null);
   const loadedMonthRef = useRef<string>(monthKey);
 
@@ -102,7 +110,33 @@ export function CalendarView({
     loadedMonthRef.current = monthKey;
     setNoteText(readMonthlyNote(monthKey));
     setNoteStatus('idle');
-  }, [monthKey]);
+    setNoteSyncMsg('');
+
+    if (!uid) return;
+    const unsub = subscribeCalendarNote(
+      uid,
+      monthKey,
+      (remoteText) => {
+        if (saveTimerRef.current === null && loadedMonthRef.current === monthKey) {
+          setNoteText(remoteText);
+        }
+      },
+      (state: CloudSyncState, msg) => {
+        if (saveTimerRef.current !== null) return;
+        if (state === 'synced') {
+          setNoteStatus('synced');
+          setNoteSyncMsg('');
+        } else if (state === 'offline') {
+          setNoteStatus('offline');
+          setNoteSyncMsg(msg || 'Offline');
+        } else if (state === 'error') {
+          setNoteStatus('error');
+          setNoteSyncMsg(msg || 'Sync paused');
+        }
+      },
+    );
+    return unsub;
+  }, [monthKey, uid]);
 
   useEffect(() => {
     return () => {
@@ -113,12 +147,28 @@ export function CalendarView({
   const handleNoteChange = (nextVal: string) => {
     setNoteText(nextVal);
     setNoteStatus('saving');
+    setNoteSyncMsg('');
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     const activeMonth = loadedMonthRef.current;
-    saveTimerRef.current = window.setTimeout(() => {
-      writeMonthlyNote(activeMonth, nextVal);
-      setNoteStatus('saved');
-    }, 350);
+    saveTimerRef.current = window.setTimeout(async () => {
+      saveTimerRef.current = null;
+      if (uid) {
+        const res = await saveCalendarNoteCloud(uid, activeMonth, nextVal);
+        if (res.synced) {
+          setNoteStatus('synced');
+          setNoteSyncMsg('');
+        } else if (res.offline) {
+          setNoteStatus('offline');
+          setNoteSyncMsg('Offline');
+        } else {
+          setNoteStatus('error');
+          setNoteSyncMsg(res.error || 'Sync paused');
+        }
+      } else {
+        writeMonthlyNote(activeMonth, nextVal);
+        setNoteStatus('offline');
+      }
+    }, 400);
   };
 
   const tasksByDate = useMemo(() => {
@@ -344,10 +394,14 @@ export function CalendarView({
         </label>
         <span className="font-mono text-[11px] text-[var(--text-muted)]">
           {noteStatus === 'saving'
-            ? 'Saving...'
-            : noteStatus === 'saved'
-              ? 'Saved locally'
-              : 'Local note'}
+            ? 'Syncing...'
+            : noteStatus === 'synced'
+              ? 'Synced'
+              : noteStatus === 'offline'
+                ? 'Offline'
+                : noteStatus === 'error'
+                  ? noteSyncMsg || 'Sync paused'
+                  : ''}
         </span>
       </div>
       <textarea
@@ -364,7 +418,7 @@ export function CalendarView({
   return (
     <div className="space-y-6 sm:space-y-8 pb-6 sm:pb-12">
       <ScrollReveal>
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-4">
           <div>
             <p className="font-mono text-[12px] uppercase tracking-[0.18em] text-[var(--accent-sage)] flex items-center gap-1.5">
               <span>Seasons &amp; days</span>
@@ -378,11 +432,11 @@ export function CalendarView({
             </p>
           </div>
 
-          {/* 3-part segmented control: Monthly | Weekly | Yearly (no permanent Today button) */}
+          {/* Desktop-only larger view selector placed ABOVE the calendar container */}
           <div
             role="tablist"
             aria-label="Calendar view mode"
-            className="grid w-full sm:w-auto grid-cols-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper)] p-1 min-h-[44px]"
+            className="hidden md:grid w-full max-w-md grid-cols-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-paper)] p-1.5 min-h-[50px] shadow-xs"
           >
             {(
               [
@@ -399,10 +453,10 @@ export function CalendarView({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setViewMode(opt.id)}
-                  className={`min-h-[36px] rounded-lg px-3 sm:px-4 py-1.5 text-[13px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`min-h-[38px] rounded-xl px-5 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)] hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   {opt.label}
@@ -417,53 +471,88 @@ export function CalendarView({
         <ScrollReveal
           className={`${viewMode === 'year' ? '' : 'lg:col-span-8'} paper-card rounded-2xl p-3.5 sm:p-6 space-y-4 sm:space-y-5 min-w-0`}
         >
-          {/* Period navigation bar — clickable title jumps back to Today */}
-          <div className="flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={handleJumpToday}
-              title={isViewingCurrentPeriod ? 'Current period' : 'Jump to today'}
-              className="group min-w-0 text-left"
-            >
-              <h2 className="text-[20px] sm:text-2xl font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-sage)] transition-colors truncate">
-                {periodTitle}
-              </h2>
-              {!isViewingCurrentPeriod && (
-                <span className="block font-mono text-[11px] text-[var(--accent-sage)]">
-                  Jump to today
-                </span>
-              )}
-            </button>
+          {/* Integrated Calendar header: Period title + < > arrows + Monthly | Weekly | Yearly tabs */}
+          <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4">
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={handleJumpToday}
+                title={isViewingCurrentPeriod ? 'Current period' : 'Jump to today'}
+                className="group min-w-0 text-left"
+              >
+                <h2 className="text-[20px] sm:text-2xl font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-sage)] transition-colors truncate">
+                  {periodTitle}
+                </h2>
+                {!isViewingCurrentPeriod && (
+                  <span className="block font-mono text-[11px] text-[var(--accent-sage)]">
+                    Jump to today
+                  </span>
+                )}
+              </button>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={handlePrev}
-                aria-label={
-                  viewMode === 'week'
-                    ? 'Previous week'
-                    : viewMode === 'year'
-                      ? 'Previous year'
-                      : 'Previous month'
-                }
-                className="flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleNext}
-                aria-label={
-                  viewMode === 'week'
-                    ? 'Next week'
-                    : viewMode === 'year'
-                      ? 'Next year'
-                      : 'Next month'
-                }
-                className="flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handlePrev}
+                  aria-label={
+                    viewMode === 'week'
+                      ? 'Previous week'
+                      : viewMode === 'year'
+                        ? 'Previous year'
+                        : 'Previous month'
+                  }
+                  className="flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  aria-label={
+                    viewMode === 'week'
+                      ? 'Next week'
+                      : viewMode === 'year'
+                        ? 'Next year'
+                        : 'Next month'
+                  }
+                  className="flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Mobile-only selector preserved unchanged inside the calendar container */}
+            <div
+              role="tablist"
+              aria-label="Calendar view mode"
+              className="grid md:hidden w-full grid-cols-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] p-1 min-h-[42px]"
+            >
+              {(
+                [
+                  { id: 'month', label: 'Monthly' },
+                  { id: 'week', label: 'Weekly' },
+                  { id: 'year', label: 'Yearly' },
+                ] as const
+              ).map((opt) => {
+                const active = viewMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setViewMode(opt.id)}
+                    className={`min-h-[34px] rounded-lg px-3 sm:px-4 py-1.5 text-[13px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[var(--bg-paper-solid)] text-[var(--accent-sage)] shadow-xs'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -489,17 +578,22 @@ export function CalendarView({
                             : 'bg-[var(--bg-canvas)] hover:bg-[var(--bg-paper-soft)]'
                       }`}
                     >
-                      <span
-                        className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 font-mono text-[12px] sm:text-[13px] tabular-nums ${
-                          isToday
-                            ? 'bg-[var(--accent-olive)] font-medium text-white dark:text-[#090909]'
-                            : isSelected
-                              ? 'font-medium text-[var(--text-primary)]'
-                              : 'text-[var(--text-secondary)]'
-                        }`}
-                      >
-                        {cell.label}
-                      </span>
+                      <div className="flex items-center justify-between gap-1 w-full">
+                        <span
+                          className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 font-mono text-[12px] sm:text-[13px] tabular-nums ${
+                            isToday
+                              ? 'bg-[var(--accent-olive)] font-medium text-white dark:text-[#090909]'
+                              : isSelected
+                                ? 'font-medium text-[var(--text-primary)]'
+                                : 'text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {cell.label}
+                        </span>
+                        <span className="font-mono text-[10px] sm:text-[11px] uppercase tracking-wide text-[var(--text-muted)]">
+                          {parseISODate(cell.iso).toLocaleDateString('en-US', { weekday: 'short' })}
+                        </span>
+                      </div>
 
                       {/* Mobile task indicators: crisp dots + count badge (no ugly clipping) */}
                       <div className="mt-1.5 sm:hidden flex flex-wrap items-center gap-1">

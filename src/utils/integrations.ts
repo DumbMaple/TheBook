@@ -184,6 +184,138 @@ export function deduplicateStravaActivities<T extends { id: string }>(activities
   return out;
 }
 
+export function computeSpotifyInsights(summary: SpotifySummary | null | undefined) {
+  if (!summary || !summary.recentTracks.length) {
+    return {
+      topArtists: [] as Array<{ name: string; count: number }>,
+      repeatedTracks: [] as Array<{ id: string; name: string; artist: string; count: number; imageUrl?: string; url: string }>,
+      genres: summary?.genres || [],
+      totalRecentMinutes: 0,
+      uniqueTracksCount: 0,
+      peakWindow: '',
+    };
+  }
+
+  const artistCounts = new Map<string, number>();
+  const trackCounts = new Map<string, { id: string; name: string; artist: string; count: number; imageUrl?: string; url: string }>();
+  const hourBuckets = { Morning: 0, Afternoon: 0, Evening: 0, Night: 0 };
+
+  for (const t of summary.recentTracks) {
+    if (t.artist && t.artist !== 'Unknown') {
+      artistCounts.set(t.artist, (artistCounts.get(t.artist) || 0) + 1);
+    }
+    const prev = trackCounts.get(t.id);
+    if (prev) {
+      prev.count += 1;
+    } else {
+      trackCounts.set(t.id, {
+        id: t.id,
+        name: t.name,
+        artist: t.artist,
+        count: 1,
+        imageUrl: t.imageUrl && t.imageUrl.startsWith('https://i.scdn.co/') ? t.imageUrl : undefined,
+        url: t.url,
+      });
+    }
+    if (t.playedAt) {
+      const dt = new Date(t.playedAt);
+      if (!Number.isNaN(dt.getTime())) {
+        const h = dt.getHours();
+        if (h >= 5 && h < 12) hourBuckets.Morning += 1;
+        else if (h >= 12 && h < 17) hourBuckets.Afternoon += 1;
+        else if (h >= 17 && h < 22) hourBuckets.Evening += 1;
+        else hourBuckets.Night += 1;
+      }
+    }
+  }
+
+  const topArtists =
+    summary.topArtists && summary.topArtists.length > 0
+      ? summary.topArtists
+      : Array.from(artistCounts.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 5)
+          .map(([name, count]) => ({ name, count }));
+
+  const repeatedTracks = Array.from(trackCounts.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5);
+
+  const peakEntry = Object.entries(hourBuckets).sort((a, b) => b[1] - a[1])[0];
+  const peakWindow = peakEntry && peakEntry[1] > 0 ? peakEntry[0] : '';
+
+  return {
+    topArtists,
+    repeatedTracks,
+    genres: summary.genres || [],
+    totalRecentMinutes: summary.totalRecentMinutes,
+    uniqueTracksCount: trackCounts.size,
+    peakWindow,
+  };
+}
+
+export function computeStravaWeeklyTrends(summary: StravaSummary | null | undefined, nowMs = Date.now()) {
+  if (!summary || !summary.recentActivities.length) {
+    return {
+      thisWeekCount: 0,
+      prevWeekCount: 0,
+      thisWeekKm: 0,
+      prevWeekKm: 0,
+      thisWeekMinutes: 0,
+      prevWeekMinutes: 0,
+      countDelta: 0,
+      kmDelta: 0,
+      hasPrevWeekData: false,
+      typeBreakdown: [] as Array<{ type: string; count: number }>,
+    };
+  }
+
+  const weekMs = 7 * 24 * 60 * 60 * 1000;
+  const startThisWeek = nowMs - weekMs;
+  const startPrevWeek = nowMs - 2 * weekMs;
+
+  let thisWeekCount = 0;
+  let prevWeekCount = 0;
+  let thisWeekMeters = 0;
+  let prevWeekMeters = 0;
+  let thisWeekSeconds = 0;
+  let prevWeekSeconds = 0;
+  const typeCounts = new Map<string, number>();
+
+  for (const act of summary.recentActivities) {
+    const ts = new Date(act.startDate).getTime();
+    if (!Number.isNaN(ts) && ts >= startThisWeek) {
+      thisWeekCount += 1;
+      thisWeekMeters += Number(act.distanceMeters) || 0;
+      thisWeekSeconds += Number(act.movingTimeSeconds) || 0;
+    } else if (!Number.isNaN(ts) && ts >= startPrevWeek && ts < startThisWeek) {
+      prevWeekCount += 1;
+      prevWeekMeters += Number(act.distanceMeters) || 0;
+      prevWeekSeconds += Number(act.movingTimeSeconds) || 0;
+    }
+    const type = String(act.type || 'Activity').trim();
+    typeCounts.set(type, (typeCounts.get(type) || 0) + 1);
+  }
+
+  const thisWeekKm = Math.round((thisWeekMeters / 1000) * 10) / 10;
+  const prevWeekKm = Math.round((prevWeekMeters / 1000) * 10) / 10;
+
+  return {
+    thisWeekCount,
+    prevWeekCount,
+    thisWeekKm,
+    prevWeekKm,
+    thisWeekMinutes: Math.round(thisWeekSeconds / 60),
+    prevWeekMinutes: Math.round(prevWeekSeconds / 60),
+    countDelta: thisWeekCount - prevWeekCount,
+    kmDelta: Math.round((thisWeekKm - prevWeekKm) * 10) / 10,
+    hasPrevWeekData: prevWeekCount > 0,
+    typeBreakdown: Array.from(typeCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([type, count]) => ({ type, count })),
+  };
+}
+
 export function buildMiloConnectedContext(input: {
   spotify?: SpotifySummary | null;
   strava?: StravaSummary | null;

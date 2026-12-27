@@ -256,5 +256,100 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'totalMinutes', 'screenFreeMinutes', 'source', 'apps', 'updatedAt']);
       allow delete: if isVerified() && isOwner(userId) && isValidId(dateKey);
     }
+
+    // Monthly Calendar Notes (cross-device sync)
+    match /users/{userId}/calendarNotes/{monthKey} {
+      allow get: if isOwner(userId) && monthKey.matches('^\\d{4}-\\d{2}$');
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isOwner(userId) && monthKey.matches('^\\d{4}-\\d{2}$')
+        && incoming().keys().hasAll(['ownerId', 'monthKey', 'text', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'monthKey', 'text', 'createdAt', 'updatedAt'])
+        && incoming().ownerId == userId
+        && incoming().monthKey == monthKey
+        && incoming().text is string && incoming().text.size() <= 5000
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isOwner(userId) && monthKey.matches('^\\d{4}-\\d{2}$')
+        && incoming().ownerId == existing().ownerId
+        && incoming().monthKey == existing().monthKey
+        && incoming().text is string && incoming().text.size() <= 5000
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt']);
+      allow delete: if isVerified() && isOwner(userId) && monthKey.matches('^\\d{4}-\\d{2}$');
+    }
+
+    // Voice Diary Metadata (actual audio lives in Firebase Storage under /users/{userId}/voiceDiary/)
+    match /users/{userId}/voiceDiaryEntries/{entryId} {
+      allow get: if isOwner(userId) && isValidId(entryId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isOwner(userId) && isValidId(entryId)
+        && incoming().keys().hasAll(['ownerId', 'title', 'mood', 'durationSec', 'mimeType', 'storagePath', 'downloadUrl', 'entryDate', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'title', 'mood', 'durationSec', 'mimeType', 'storagePath', 'downloadUrl', 'entryDate', 'createdAt', 'updatedAt'])
+        && incoming().ownerId == userId
+        && incoming().title is string && incoming().title.size() <= 140
+        && incoming().mood in ['Happy', 'Fantastic', 'Calm', 'Romantic', 'Normal', 'Stressed', 'Tired', 'Lonely', 'Down', 'Angry', 'Excited', 'Anxious', 'Sad', 'Motivated', 'Neutral']
+        && incoming().durationSec is number && incoming().durationSec >= 0 && incoming().durationSec <= 1800
+        && incoming().mimeType is string && incoming().mimeType.size() <= 60
+        && incoming().storagePath is string && incoming().storagePath.size() <= 260
+        && incoming().downloadUrl is string && incoming().downloadUrl.size() <= 1000
+        && incoming().entryDate is string && incoming().entryDate.size() <= 20
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isOwner(userId) && isValidId(entryId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().storagePath == existing().storagePath
+        && incoming().title is string && incoming().title.size() <= 140
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']);
+      allow delete: if isVerified() && isOwner(userId) && isValidId(entryId);
+    }
+
+    // Zen Mode Focus Sessions
+    match /users/{userId}/zenSessions/{sessionId} {
+      allow get: if isOwner(userId) && isValidId(sessionId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isOwner(userId) && isValidId(sessionId)
+        && incoming().keys().hasAll(['ownerId', 'topic', 'durationSeconds', 'date', 'completed', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'topic', 'targetMinutes', 'durationSeconds', 'date', 'completed', 'createdAt', 'updatedAt'])
+        && incoming().ownerId == userId
+        && incoming().topic is string && incoming().topic.size() <= 100
+        && (!('targetMinutes' in incoming()) || (incoming().targetMinutes is number && incoming().targetMinutes >= 0 && incoming().targetMinutes <= 480))
+        && incoming().durationSeconds is number && incoming().durationSeconds >= 0 && incoming().durationSeconds <= 28800
+        && incoming().date is string && incoming().date.size() <= 20
+        && incoming().completed is bool
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerified() && isOwner(userId) && isValidId(sessionId);
+    }
+
+    // Spotify Alarms
+    match /users/{userId}/spotifyAlarms/{alarmId} {
+      allow get: if isOwner(userId) && isValidId(alarmId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isOwner(userId) && isValidId(alarmId)
+        && incoming().keys().hasAll(['ownerId', 'time', 'trackId', 'trackName', 'artist', 'trackUrl', 'enabled', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'time', 'trackId', 'trackName', 'artist', 'imageUrl', 'trackUrl', 'enabled', 'lastTriggeredDate', 'createdAt', 'updatedAt'])
+        && incoming().ownerId == userId
+        && incoming().time is string && incoming().time.size() <= 10
+        && incoming().trackId is string && incoming().trackId.size() <= 100
+        && incoming().trackName is string && incoming().trackName.size() <= 140
+        && incoming().artist is string && incoming().artist.size() <= 140
+        && isValidOptionalString(incoming(), 'imageUrl', 500)
+        && incoming().trackUrl is string && incoming().trackUrl.size() <= 300
+        && incoming().enabled is bool
+        && isValidOptionalString(incoming(), 'lastTriggeredDate', 20)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isOwner(userId) && isValidId(alarmId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().enabled is bool
+        && isValidOptionalString(incoming(), 'lastTriggeredDate', 20)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'lastTriggeredDate', 'updatedAt']);
+      allow delete: if isVerified() && isOwner(userId) && isValidId(alarmId);
+    }
   }
 }

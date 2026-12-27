@@ -95,6 +95,7 @@ export interface ConnectedAppsControllerProps {
   onEnableScreenTime: () => Promise<void>;
   onSaveScreenTimeLog: (date: string, totalMinutes: number, apps: ScreenTimeAppEntry[]) => Promise<void>;
   onDeleteScreenTimeLog: (date: string) => Promise<void>;
+  onOpenSection?: (section: 'screentime' | 'spotify' | 'strava') => void;
 }
 
 /** Minimal single-row info line inside the compact Manage modal. */
@@ -353,6 +354,7 @@ export function ConnectionsSettingsSection(props: ConnectedAppsControllerProps) 
     onEnableScreenTime,
     onSaveScreenTimeLog,
     onDeleteScreenTimeLog,
+    onOpenSection,
   } = props;
 
   const [managingProvider, setManagingProvider] = useState<IntegrationProvider | null>(null);
@@ -498,7 +500,7 @@ export function ConnectionsSettingsSection(props: ConnectedAppsControllerProps) 
               exit={{ opacity: 0, scale: 0.96, y: 10 }}
               transition={{ duration: 0.2, ease: PAPER_EASE }}
               onClick={(e) => e.stopPropagation()}
-              className="paper-card w-full max-w-md rounded-2xl p-6 space-y-5"
+              className="paper-card w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl p-5 sm:p-6 space-y-5"
             >
               {/* Header */}
               <div className="flex items-start justify-between gap-3">
@@ -538,75 +540,85 @@ export function ConnectionsSettingsSection(props: ConnectedAppsControllerProps) 
                 </p>
               )}
 
-              {/* Spotify Details */}
+              {/* Spotify Account Linking Summary (full experience lives in Spotify section) */}
               {managingProvider === 'spotify' && (
-                <div className="divide-y divide-[var(--border-hairline)]">
-                  <DetailRow
-                    label="Connection"
-                    value={
-                      activeRecord.status === 'connected'
-                        ? activeRecord.accountLabel || 'Connected'
-                        : activeRecord.status === 'expired'
-                          ? 'Needs reconnect'
-                          : 'Disconnected'
-                    }
-                  />
-                  <DetailRow
-                    label="Recently played"
-                    value={
-                      activeRecord.spotifySummary?.recentTracks.length
-                        ? `Available (${activeRecord.spotifySummary.recentTracks.length})`
-                        : activeRecord.status === 'connected'
-                          ? 'Not synced yet'
-                          : 'Unavailable'
-                    }
-                  />
-                  <DetailRow
-                    label="Last updated"
-                    value={
-                      activeRecord.lastSyncAt
-                        ? formatRelativeSyncTime(activeRecord.lastSyncAt)
-                        : 'Not yet'
-                    }
-                  />
+                <div className="space-y-4">
+                  <div className="divide-y divide-[var(--border-hairline)]">
+                    <DetailRow
+                      label="Connection"
+                      value={
+                        activeRecord.status === 'connected'
+                          ? activeRecord.accountLabel || 'Connected'
+                          : activeRecord.status === 'expired'
+                            ? 'Needs reconnect'
+                            : 'Disconnected'
+                      }
+                    />
+                    <DetailRow
+                      label="Last updated"
+                      value={
+                        activeRecord.lastSyncAt
+                          ? formatRelativeSyncTime(activeRecord.lastSyncAt)
+                          : 'Not yet'
+                      }
+                    />
+                  </div>
+                  {activeRecord.status === 'connected' && onOpenSection && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManagingProvider(null);
+                        onOpenSection('spotify');
+                      }}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-olive)] px-4 py-2 text-xs font-medium text-white dark:text-[#090909]"
+                    >
+                      Open Spotify page
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               )}
 
-              {/* Strava Details */}
+              {/* Strava Account Linking Summary (full experience lives in Strava section) */}
               {managingProvider === 'strava' && (
-                <div className="divide-y divide-[var(--border-hairline)]">
-                  <DetailRow
-                    label="Connection"
-                    value={
-                      activeRecord.status === 'connected'
-                        ? activeRecord.accountLabel || 'Connected'
-                        : activeRecord.status === 'expired'
-                          ? 'Needs reconnect'
-                          : 'Disconnected'
-                    }
-                  />
-                  <DetailRow
-                    label="Recent activities"
-                    value={
-                      activeRecord.stravaSummary?.recentActivities.length
-                        ? `Available (${activeRecord.stravaSummary.recentActivities.length})`
-                        : activeRecord.status === 'connected'
-                          ? 'Not synced yet'
-                          : 'Unavailable'
-                    }
-                  />
-                  <DetailRow
-                    label="Last updated"
-                    value={
-                      activeRecord.lastSyncAt
-                        ? formatRelativeSyncTime(activeRecord.lastSyncAt)
-                        : 'Not yet'
-                    }
-                  />
+                <div className="space-y-4">
+                  <div className="divide-y divide-[var(--border-hairline)]">
+                    <DetailRow
+                      label="Connection"
+                      value={
+                        activeRecord.status === 'connected'
+                          ? activeRecord.accountLabel || 'Connected'
+                          : activeRecord.status === 'expired'
+                            ? 'Needs reconnect'
+                            : 'Disconnected'
+                      }
+                    />
+                    <DetailRow
+                      label="Last updated"
+                      value={
+                        activeRecord.lastSyncAt
+                          ? formatRelativeSyncTime(activeRecord.lastSyncAt)
+                          : 'Not yet'
+                      }
+                    />
+                  </div>
+                  {activeRecord.status === 'connected' && onOpenSection && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManagingProvider(null);
+                        onOpenSection('strava');
+                      }}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-olive)] px-4 py-2 text-xs font-medium text-white dark:text-[#090909]"
+                    >
+                      Open Strava page
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               )}
 
-              {/* Screen Time Details */}
+              {/* Screen Time Summary (full experience lives in Screen Time section) */}
               {managingProvider === 'screentime' && (
                 <div className="space-y-4">
                   <div className="divide-y divide-[var(--border-hairline)]">
@@ -626,58 +638,24 @@ export function ConnectionsSettingsSection(props: ConnectedAppsControllerProps) 
                           : 'Off'
                       }
                     />
-                    <DetailRow label="Manual tracking" value="Available" />
                     <DetailRow
                       label="Device-level access"
-                      value={
-                        platformInfo.osWideSupported
-                          ? 'Available'
-                          : 'Unavailable on web'
-                      }
+                      value={platformInfo.osWideSupported ? 'Available' : 'Unavailable on web'}
                     />
                   </div>
-
-                  {screenTimeLogs.length > 0 && (
-                    <div className="space-y-1.5 pt-1">
-                      <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-muted)]">
-                        Recent logs
-                      </p>
-                      <div className="divide-y divide-[var(--border-hairline)]">
-                        {screenTimeLogs.slice(0, 3).map((log) => (
-                          <div
-                            key={log.id}
-                            className="flex items-center justify-between py-2 text-xs"
-                          >
-                            <span className="text-[var(--text-secondary)] tabular-nums">
-                              {log.date}
-                            </span>
-                            <div className="flex items-center gap-2">
-                              <span className="font-medium text-[var(--text-primary)] tabular-nums">
-                                {formatMinutesCompact(log.totalMinutes)}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => void onDeleteScreenTimeLog(log.date)}
-                                aria-label={`Delete log for ${log.date}`}
-                                className="rounded-md p-1 text-[var(--text-muted)] transition-colors hover:text-[#8f2d23] dark:hover:text-[#f4b9b0]"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+                  {onOpenSection && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManagingProvider(null);
+                        onOpenSection('screentime');
+                      }}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-olive)] px-4 py-2 text-xs font-medium text-white dark:text-[#090909]"
+                    >
+                      Open Screen Time page
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
                   )}
-
-                  <button
-                    type="button"
-                    onClick={() => setLogModalOpen(true)}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-olive)] px-4 py-2.5 text-xs font-medium text-white dark:text-[#090909] transition-opacity hover:opacity-90"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add daily log
-                  </button>
                 </div>
               )}
 
@@ -874,11 +852,13 @@ export function SidebarConnectedApps({
         onClick={onOpenConnections}
         className="w-full flex items-center justify-between px-2.5 text-left group"
       >
-        <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-colors">
+        <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-colors">
           Connected Apps
         </span>
-        <span className="font-mono text-[10px] text-[var(--accent-sage)] opacity-80 group-hover:opacity-100">
-          {connectedList.length > 0 ? `${connectedList.length}/3` : '→'}
+        <span className="font-mono text-[11px] text-[var(--accent-sage)] opacity-80 group-hover:opacity-100">
+          {connectedList.filter((p) => p !== 'screentime').length > 0
+            ? `${connectedList.filter((p) => p !== 'screentime').length}/2`
+            : '→'}
         </span>
       </button>
 

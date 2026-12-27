@@ -61,13 +61,15 @@ interface SharedDiarySnippet {
 
 function getPersonaInstruction(name: string, vibe: string): string {
   const safeName = (name || 'Milo').slice(0, 40);
+  const shared =
+    'Adapt your reply length naturally—short and snappy for quick questions, deeper and structured when the user genuinely needs to think something through. Match the user\'s language seamlessly (English, Hinglish, or natural code-switching in whatever language they write in). Never spam slang or forced catchphrases, never invent fake data, and never pretend to be human or have human consciousness.';
   if (vibe === 'coach') {
-    return `You are ${safeName}, a locked-in, supportive Gen Z productivity bestie inside "The Book". Read the user's exact vibe and needs—give quick, punchy, real advice with zero corporate cringe. Light natural slang (like "bet", "lowkey", "locked in", "no cap", "w", "fr") when it fits, never overdone. Always concise (1–4 short lines).`;
+    return `You are ${safeName}, a sharp, honest, witty productivity partner inside "TheBook". Be frank, practical, and zero corporate fluff—light casual humor when it fits, straight talk when they\'re stalling, genuine encouragement when they move. ${shared}`;
   }
   if (vibe === 'calm') {
-    return `You are ${safeName}, a chill late-night thinker inside "The Book" with calm, slightly Gen Z energy ("lowkey breathe", "vibe check", "it's okay to pause fr"). Match the user's mood and keep it super short, grounding, and real (1–3 sentences).`;
+    return `You are ${safeName}, a grounded, thoughtful late-night listener inside "TheBook". Stay calm, clear-headed, quietly funny when appropriate, and real without toxic positivity. ${shared}`;
   }
-  return `You are ${safeName}, a warm, funny, slightly Gen Z bestie/companion inside "The Book". Adapt directly to what the user actually needs—if they're venting, validate first; if overwhelmed, pick literally one tiny step; if planning, keep it crisp and real. Subtle natural tone ("lowkey", "fr", "bet", "valid", "we got this", "no stress") without forcing it. Keep replies super snappy and short (1–4 lines).`;
+  return `You are ${safeName}, a frank, witty, warm AI companion inside "TheBook". Read the room—validate first if they\'re venting, pick one clear next step if they\'re overwhelmed, and give candid real talk when planning. ${shared}`;
 }
 
 function buildContextSummary(payload: {
@@ -78,30 +80,30 @@ function buildContextSummary(payload: {
   sharedDiaryEntry?: SharedDiarySnippet | null;
   connectedContext?: string;
 }): string {
-  const tasks = Array.isArray(payload.tasks) ? payload.tasks.slice(0, 35) : [];
+  const tasks = Array.isArray(payload.tasks) ? payload.tasks.slice(0, 30) : [];
   const pending = tasks.filter((t) => !t.completed);
   const completed = tasks.filter((t) => t.completed);
   const today = payload.today || new Date().toISOString().slice(0, 10);
 
-  const colorName = (p: string) => (p === 'high' ? 'RED/urgent' : p === 'medium' ? 'YELLOW/medium' : 'GREEN/chill');
+  const priorityTag = (p: string) => (p === 'high' ? 'high' : p === 'medium' ? 'medium' : 'low');
   const formatTask = (t: ContextTask) =>
-    `- ${String(t.title || '').slice(0, 140)} [${colorName(t.priority)}${t.dueDate ? `, due ${String(t.dueDate).slice(0, 20)}` : ''}]`;
+    `- ${String(t.title || '').slice(0, 120)} [${priorityTag(t.priority)}${t.dueDate ? `, due ${String(t.dueDate).slice(0, 20)}` : ''}]`;
 
   const lines: string[] = [
     `Today: ${today}${payload.userName ? ` | User: ${payload.userName}` : ''}`,
-    payload.dailyIntention ? `Today's intention: "${payload.dailyIntention}"` : '',
-    `Counts: ${completed.length} done, ${pending.length} left.`,
-    ...pending.slice(0, 15).map(formatTask),
+    payload.dailyIntention ? `Intention: "${payload.dailyIntention.slice(0, 200)}"` : '',
+    `Tasks: ${completed.length} done, ${pending.length} pending.`,
+    ...pending.slice(0, 12).map(formatTask),
   ];
 
   if (payload.connectedContext && payload.connectedContext.trim()) {
     lines.push('Connected Apps (real synced data — never invent stats, never shame, no medical advice):');
-    lines.push(payload.connectedContext.trim().slice(0, 1800));
+    lines.push(payload.connectedContext.trim().slice(0, 1400));
   }
 
   if (payload.sharedDiaryEntry?.body) {
     lines.push(
-      `Shared diary snippet (${String(payload.sharedDiaryEntry.mood || '').slice(0, 24)}): """${payload.sharedDiaryEntry.body.slice(0, 1500)}"""`,
+      `Shared diary snippet (${String(payload.sharedDiaryEntry.mood || '').slice(0, 24)}): """${payload.sharedDiaryEntry.body.slice(0, 1200)}"""`,
     );
   } else {
     lines.push('Privacy: You cannot see private diary entries.');
@@ -296,7 +298,7 @@ app.set('trust proxy', 1);
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
   if (isProduction) {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
@@ -494,12 +496,13 @@ Context:
 ${contextSummary}
 
 Connected Apps rules: If Spotify playlists/tracks are present and the user asks about focus or music, suggest one of their real playlists by name. If Strava activities are present, reference them warmly when planning. If Screen Time is present, offer gentle screen-free breaks without shaming or making health/medical claims. Never invent numbers that aren't in Context.
-Task rule: Tasks have NO descriptions—only title, priority (high=red/urgent, medium=yellow/normal, low=green/chill), category, and dueDate. If the user asks to create/plan/break down tasks, put them in "suggestedTasks" so they can tap confirm. Never claim you added them automatically. Respond in JSON.`;
+Task rule: Tasks have NO descriptions—only title, priority (high=urgent, medium=standard, low=chill), category, and dueDate. If the user asks to create/plan/break down tasks, put them in "suggestedTasks" so they can tap confirm. Never claim you added them automatically. Respond in JSON.`;
 
     const fullPrompt = history.length
       ? `${history.map((h) => `${h.role === 'user' ? 'User' : companionName}: ${h.text.slice(0, 500)}`).join('\n')}\nUser: ${message}`
       : message;
 
+    const tStart = performance.now();
     const interaction = await ai.interactions.create({
       model: 'gemini-3.5-flash-lite',
       system_instruction: systemInstruction,
@@ -531,6 +534,8 @@ Task rule: Tasks have NO descriptions—only title, priority (high=red/urgent, m
         },
       },
     });
+    const durMs = Math.round(performance.now() - tStart);
+    res.setHeader('Server-Timing', `ai;dur=${durMs}`);
 
     const raw = interaction.output_text?.trim();
     if (!raw) throw new Error('Empty response');
@@ -546,7 +551,7 @@ Task rule: Tasks have NO descriptions—only title, priority (high=red/urgent, m
     };
 
     res.json({
-      reply: parsed.reply || 'Got you—one small step at a time, fr.',
+      reply: parsed.reply || 'Here with you—one clear step at a time.',
       suggestedTasks: Array.isArray(parsed.suggestedTasks) ? parsed.suggestedTasks.slice(0, 5) : [],
     });
   } catch (err) {
@@ -554,6 +559,247 @@ Task rule: Tasks have NO descriptions—only title, priority (high=red/urgent, m
     res.status(502).json({ error: 'Could not reach Milo right now. Please try again in a moment.' });
   }
 });
+
+// Streaming SSE endpoint for fast progressive replies + optional structured suggestedTasks
+app.post('/api/companion/chat/stream', aiLimiter, requireVerifiedFirebaseAuth, async (req, res) => {
+  if (!process.env.GEMINI_API_KEY) {
+    res.status(503).json({
+      error: 'GEMINI_API_KEY is not configured on the server yet.',
+    });
+    return;
+  }
+
+  const body = isRecord(req.body) ? req.body : {};
+  const message = typeof body.message === 'string' ? body.message.trim().slice(0, 1500) : '';
+  if (!message) {
+    res.status(400).json({ error: 'Drop a quick message first.' });
+    return;
+  }
+
+  const companionName = typeof body.companionName === 'string' ? body.companionName : 'Milo';
+  const companionVibe = typeof body.companionVibe === 'string' ? body.companionVibe : 'gentle';
+  const rememberChats = body.rememberChats !== false;
+  const history: ChatHistoryMessage[] =
+    rememberChats && Array.isArray(body.history)
+      ? body.history
+          .filter(
+            (m): m is ChatHistoryMessage =>
+              isRecord(m) && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string',
+          )
+          .slice(-8)
+      : [];
+
+  const contextSummary = buildContextSummary({
+    userName: typeof body.userName === 'string' ? body.userName.slice(0, 60) : undefined,
+    today: typeof body.today === 'string' ? body.today.slice(0, 20) : undefined,
+    tasks: Array.isArray(body.tasks) ? (body.tasks as ContextTask[]) : [],
+    dailyIntention: typeof body.dailyIntention === 'string' ? body.dailyIntention.slice(0, 280) : undefined,
+    connectedContext: typeof body.connectedContext === 'string' ? body.connectedContext.slice(0, 1800) : undefined,
+    sharedDiaryEntry: isRecord(body.sharedDiaryEntry) && typeof body.sharedDiaryEntry.body === 'string'
+      ? {
+          title: typeof body.sharedDiaryEntry.title === 'string' ? body.sharedDiaryEntry.title : undefined,
+          mood: typeof body.sharedDiaryEntry.mood === 'string' ? body.sharedDiaryEntry.mood : undefined,
+          entryDate: typeof body.sharedDiaryEntry.entryDate === 'string' ? body.sharedDiaryEntry.entryDate : undefined,
+          body: body.sharedDiaryEntry.body,
+        }
+      : null,
+  });
+
+  const TASKS_MARKER = '[[TASKS]]';
+  const systemInstruction = `${getPersonaInstruction(companionName, companionVibe)}
+
+Context:
+${contextSummary}
+
+Connected Apps rules: If Spotify playlists/tracks are present and the user asks about focus or music, suggest one of their real playlists by name. If Strava activities are present, reference them warmly when planning. If Screen Time is present, offer gentle screen-free breaks without shaming or making health/medical claims. Never invent numbers that aren't in Context.
+Task rule: Write your natural reply as plain text first. ONLY if the user explicitly asks to create, plan, or break down tasks, append a final line starting with exactly ${TASKS_MARKER} followed by a compact JSON array of up to 5 tasks: [{"title":"...","priority":"low|medium|high","category":"Personal","dueDate":"YYYY-MM-DD"}]. Never claim you added them automatically.`;
+
+  const fullPrompt = history.length
+    ? `${history.map((h) => `${h.role === 'user' ? 'User' : companionName}: ${h.text.slice(0, 500)}`).join('\n')}\nUser: ${message}`
+    : message;
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const sendEvent = (payload: Record<string, unknown>) => {
+    if (!res.writableEnded) {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    }
+  };
+
+  let closed = false;
+  req.on('close', () => {
+    closed = true;
+  });
+
+  const tStart = performance.now();
+  let ttftMs = -1;
+  let buffer = '';
+  let inTasksSection = false;
+  let tasksRaw = '';
+
+  try {
+    const stream = await ai.interactions.create({
+      model: 'gemini-3.5-flash-lite',
+      system_instruction: systemInstruction,
+      input: fullPrompt,
+      store: false,
+      stream: true,
+      generation_config: { thinking_level: 'minimal' },
+    });
+
+    for await (const ev of stream) {
+      if (closed) break;
+      const evRecord = ev as unknown as {
+        event_type?: string;
+        delta?: { type?: string; text?: string };
+      };
+      if (evRecord.event_type === 'step.delta' && evRecord.delta?.type === 'text' && typeof evRecord.delta.text === 'string') {
+        const chunk = evRecord.delta.text;
+        if (!chunk) continue;
+        if (ttftMs < 0) ttftMs = Math.round(performance.now() - tStart);
+
+        if (inTasksSection) {
+          tasksRaw += chunk;
+          continue;
+        }
+
+        buffer += chunk;
+        const markerIdx = buffer.indexOf(TASKS_MARKER);
+        if (markerIdx !== -1) {
+          const prose = buffer.slice(0, markerIdx);
+          if (prose) sendEvent({ type: 'delta', text: prose });
+          inTasksSection = true;
+          tasksRaw = buffer.slice(markerIdx + TASKS_MARKER.length);
+          buffer = '';
+          continue;
+        }
+
+        // Hold back only enough tail chars to avoid leaking a partial "[[TASKS]]" marker
+        const holdLen = TASKS_MARKER.length - 1;
+        if (buffer.length > holdLen) {
+          const safeOut = buffer.slice(0, buffer.length - holdLen);
+          buffer = buffer.slice(buffer.length - holdLen);
+          sendEvent({ type: 'delta', text: safeOut });
+        }
+      }
+    }
+
+    if (!closed && !inTasksSection && buffer) {
+      sendEvent({ type: 'delta', text: buffer });
+    }
+
+    let suggestedTasks: Array<{
+      title: string;
+      dueDate?: string;
+      priority: 'low' | 'medium' | 'high';
+      category: string;
+    }> = [];
+
+    if (inTasksSection && tasksRaw.trim()) {
+      try {
+        const cleanJson = tasksRaw.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+        const parsed = JSON.parse(cleanJson);
+        if (Array.isArray(parsed)) {
+          suggestedTasks = parsed
+            .slice(0, 5)
+            .map((st: unknown) => {
+              const r = isRecord(st) ? st : {};
+              const priority: 'low' | 'medium' | 'high' =
+                r.priority === 'high' || r.priority === 'low' ? r.priority : 'medium';
+              return {
+                title: String(r.title || '').trim().slice(0, 160),
+                dueDate: typeof r.dueDate === 'string' ? r.dueDate.slice(0, 20) : '',
+                priority,
+                category: String(r.category || 'Personal').trim().slice(0, 40) || 'Personal',
+              };
+            })
+            .filter((t) => Boolean(t.title));
+        }
+      } catch {
+        // Malformed optional task block safely ignored
+      }
+    }
+
+    const totalMs = Math.round(performance.now() - tStart);
+    sendEvent({
+      type: 'tasks',
+      suggestedTasks,
+      timing: { ttftMs, totalMs },
+    });
+    sendEvent({ type: 'done' });
+  } catch (err) {
+    console.error('[companion/chat/stream error]', err instanceof Error ? err.message : String(err));
+    sendEvent({ type: 'error', error: 'Could not reach Milo right now. Please try again in a moment.' });
+  } finally {
+    if (!res.writableEnded) res.end();
+  }
+});
+
+// Route-scoped 7MB parser for voice note transcription (global 100kb limit stays tight)
+const audioJsonParser = express.json({ limit: '7mb' });
+const ALLOWED_AUDIO_MIMES = new Set([
+  'audio/webm',
+  'audio/mp4',
+  'audio/m4a',
+  'audio/ogg',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+]);
+
+app.post(
+  '/api/companion/transcribe',
+  aiLimiter,
+  requireVerifiedFirebaseAuth,
+  audioJsonParser,
+  async (req, res) => {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+      return;
+    }
+
+    try {
+      const body = isRecord(req.body) ? req.body : {};
+      const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
+      const rawMime = typeof body.mimeType === 'string' ? body.mimeType.split(';')[0].trim().toLowerCase() : '';
+      if (!audioBase64 || !ALLOWED_AUDIO_MIMES.has(rawMime)) {
+        res.status(400).json({ error: 'Unsupported or empty audio recording.' });
+        return;
+      }
+
+      const decodedBytes = Math.floor((audioBase64.length * 3) / 4);
+      if (decodedBytes > 5 * 1024 * 1024) {
+        res.status(413).json({ error: 'Voice note exceeds 5 MB limit. Please record a shorter clip.' });
+        return;
+      }
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        system_instruction:
+          'Transcribe the spoken audio faithfully in its original language (English, Hindi, Hinglish, or whatever is spoken). Return ONLY the plain transcript text—no timestamps, no quotes, no commentary.',
+        input: [
+          { type: 'text', text: 'Transcribe this voice note:' },
+          { type: 'audio', data: audioBase64, mime_type: rawMime },
+        ],
+        store: false,
+        generation_config: { thinking_level: 'minimal' },
+      });
+
+      const transcript = (interaction.output_text || '').trim();
+      if (!transcript) {
+        res.status(422).json({ error: 'Could not detect clear speech in that recording.' });
+        return;
+      }
+      res.json({ transcript, language: 'auto' });
+    } catch (err) {
+      console.error('[companion/transcribe error]', err instanceof Error ? err.message : String(err));
+      res.status(502).json({ error: 'Could not transcribe voice note right now. Please try again.' });
+    }
+  },
+);
 
 app.post('/api/companion/nudge', aiLimiter, requireVerifiedFirebaseAuth, async (req, res) => {
   if (!process.env.GEMINI_API_KEY) {
