@@ -47,7 +47,19 @@ export function OwnerPushSettings({ uid }: { uid?: string }) {
       const headers = await getAuthHeaders();
       const resp = await fetch('/api/push/status', { headers });
       if (!resp.ok) {
-        const d = (await resp.json().catch(() => ({}))) as { error?: string };
+        const d = (await resp.json().catch(() => ({}))) as {
+          isOwner?: boolean;
+          configured?: boolean;
+          persistentStoreConfigured?: boolean;
+          error?: string;
+        };
+        if (d.isOwner) {
+          setIsOwner(true);
+          if (typeof d.configured === 'boolean') setConfigured(d.configured);
+          if (typeof d.persistentStoreConfigured === 'boolean') {
+            setPersistentStore(d.persistentStoreConfigured);
+          }
+        }
         setError(d.error || 'Could not load owner push status.');
         setLoading(false);
         return;

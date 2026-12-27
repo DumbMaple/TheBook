@@ -383,7 +383,12 @@ export function createPushNotificationService(projectId: string, databaseId: str
 
         const listRes = await listSubsFromFirestore(req.authIdToken || '');
         if (!listRes.ok) {
-          res.status(listRes.status).json({ error: listRes.error });
+          res.status(listRes.status).json({
+            isOwner: true,
+            configured: vapid.configured,
+            persistentStoreConfigured: Boolean(parseServiceAccount()),
+            error: listRes.error,
+          });
           return;
         }
 
