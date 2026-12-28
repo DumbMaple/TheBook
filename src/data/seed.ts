@@ -6,7 +6,7 @@ export const DEFAULT_CATEGORIES = ['Personal', 'Study', 'Work', 'Wellness', 'Hom
 export function createDefaultProfile(displayName = 'Sunshine', onboardingCompleted = false): UserProfile {
   return {
     displayName,
-    theme: 'light',
+    theme: 'dark',
     companionName: 'Milo',
     companionVibe: 'gentle',
     miloAvatar: 'boy',
@@ -19,8 +19,13 @@ export function createDefaultProfile(displayName = 'Sunshine', onboardingComplet
     eveningCheckInTime: '21:00',
     customCategories: DEFAULT_CATEGORIES,
     onboardingCompleted,
+    experienceLevel: 'Tried a few',
     primaryPurpose: 'Daily planning',
-    routinePreference: 'Steady daytime',
+    primaryPurposes: ['Daily planning'],
+    routinePreference: 'Daytime',
+    checkInStyle: 'Soft & encouraging',
+    preferredLanguage: 'English',
+    tutorialVersionSeen: 0,
   };
 }
 

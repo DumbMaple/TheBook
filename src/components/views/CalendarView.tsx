@@ -1,16 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, ChevronLeft, ChevronRight, Edit3, Plus, Trash2, X } from 'lucide-react';
-import type { TaskItem } from '../../types';
 import {
-  addDaysISO,
+  BookOpen,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Edit3,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { DiaryEntry, TaskItem } from '../../types';
+import {
   formatFriendlyDate,
-  getFiveColumnMonthDays,
+  getMonthCalendarCells,
+  getMoodMeta,
   getWeekDays,
   parseISODate,
   todayISO,
 } from '../../utils/planner';
-import { StarDoodle } from '../Doodles';
+import { LeafSprigDoodle, StarDoodle } from '../Doodles';
 import { PAPER_EASE, ScrollReveal } from '../MotionPrimitives';
 import {
   saveCalendarNoteCloud,
@@ -19,6 +29,12 @@ import {
 } from '../../utils/cloudSync';
 
 type CalendarMode = 'month' | 'week' | 'year';
+type CalendarFilter = 'both' | 'tasks' | 'diary';
+
+const SHOW_FILTER_KEY = 'the_book_calendar_show_v1';
+const NOTES_KEY_PREFIX = 'the_book_calendar_notes_v1_';
+const WEEKDAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const MONTH_SHORT = ['JAN.', 'FEB.', 'MAR.', 'APR.', 'MAY', 'JUN.', 'JUL.', 'AUG.', 'SEP.', 'OCT.', 'NOV.', 'DEC.'];
 
 const PRIORITY_DOT: Record<TaskItem['priority'], string> = {
   high: 'bg-[#c45c52] dark:bg-[#d9786f]',
@@ -26,7 +42,23 @@ const PRIORITY_DOT: Record<TaskItem['priority'], string> = {
   low: 'bg-[#4f8a6b] dark:bg-[#6cb08c]',
 };
 
-const NOTES_KEY_PREFIX = 'the_book_calendar_notes_v1_';
+function readShowFilter(): CalendarFilter {
+  try {
+    const raw = localStorage.getItem(SHOW_FILTER_KEY);
+    if (raw === 'tasks' || raw === 'diary' || raw === 'both') return raw;
+    return 'both';
+  } catch {
+    return 'both';
+  }
+}
+
+function writeShowFilter(value: CalendarFilter): void {
+  try {
+    localStorage.setItem(SHOW_FILTER_KEY, value);
+  } catch {
+    // Ignore storage errors gracefully
+  }
+}
 
 function readMonthlyNote(monthKey: string): string {
   try {
@@ -42,13 +74,13 @@ function writeMonthlyNote(monthKey: string, value: string): void {
     if (value) localStorage.setItem(key, value);
     else localStorage.removeItem(key);
   } catch {
-    // Ignore storage quota errors gracefully
+    // Ignore storage errors gracefully
   }
 }
 
 function taskCardClass(t: TaskItem, today: string): string {
   if (t.completed) {
-    return 'border-[var(--border-hairline)] bg-[var(--bg-paper-soft)]/65 opacity-65';
+    return 'border-[var(--border-hairline)] bg-[var(--bg-paper-soft)]/65 opacity-70';
   }
   const isOverdue = Boolean(t.dueDate && t.dueDate < today);
   return isOverdue
@@ -56,23 +88,54 @@ function taskCardClass(t: TaskItem, today: string): string {
     : `task-priority-${t.priority}`;
 }
 
+/** Minimal subtle editorial SVG accent per month (original vector, zero harsh box borders). */
+function MonthAccent({ monthIndex }: { monthIndex: number }) {
+  const mod = monthIndex % 3;
+  if (mod === 0) {
+    return (
+      <StarDoodle className="pointer-events-none h-7 w-7 sm:h-8 sm:w-8 text-[var(--accent-sage)]/55 dark:opacity-50 shrink-0" />
+    );
+  }
+  if (mod === 1) {
+    return (
+      <LeafSprigDoodle className="pointer-events-none h-7 w-7 sm:h-8 sm:w-8 text-[var(--accent-sage)]/50 dark:opacity-45 shrink-0" />
+    );
+  }
+  return (
+    <svg
+      viewBox="0 0 36 36"
+      fill="none"
+      aria-hidden="true"
+      className="pointer-events-none h-7 w-7 sm:h-8 sm:w-8 text-[var(--accent-sage)]/55 dark:opacity-50 shrink-0"
+    >
+      <path d="M18 4L20.4 13.6L30 16L20.4 18.4L18 28L15.6 18.4L6 16L15.6 13.6L18 4Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+      <circle cx="28" cy="27" r="1.4" fill="currentColor" />
+      <circle cx="9" cy="8" r="1" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function CalendarView({
   uid,
   tasks,
+  diaryEntries = [],
   onToggleTask,
   onOpenNewTaskForDate,
   onEditTask,
   onDeleteTask,
+  onOpenDiaryEntry,
   mobileSheetOpen = false,
   onOpenMobileSheet,
   onCloseMobileSheet,
 }: {
   uid?: string;
   tasks: TaskItem[];
+  diaryEntries?: DiaryEntry[];
   onToggleTask: (id: string) => void;
   onOpenNewTaskForDate: (dateIso: string) => void;
   onEditTask?: (task: TaskItem) => void;
   onDeleteTask?: (task: TaskItem) => void;
+  onOpenDiaryEntry?: (entry: DiaryEntry) => void;
   mobileSheetOpen?: boolean;
   onOpenMobileSheet?: () => void;
   onCloseMobileSheet?: () => void;
@@ -83,19 +146,23 @@ export function CalendarView({
   const [viewMode, setViewMode] = useState<CalendarMode>('month');
   const [selectedDate, setSelectedDate] = useState(today);
   const [anchorDate, setAnchorDate] = useState(today);
+  const [showFilter, setShowFilter] = useState<CalendarFilter>(() => readShowFilter());
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const anchorObj = useMemo(() => parseISODate(anchorDate), [anchorDate]);
   const anchorYear = anchorObj.getFullYear();
   const anchorMonth = anchorObj.getMonth();
   const monthKey = `${anchorYear}-${String(anchorMonth + 1).padStart(2, '0')}`;
+  const monthNum = String(anchorMonth + 1).padStart(2, '0');
+  const monthShort = MONTH_SHORT[anchorMonth] || 'JAN.';
 
-  const monthDays = useMemo(
-    () => getFiveColumnMonthDays(anchorYear, anchorMonth),
+  const monthCells = useMemo(
+    () => getMonthCalendarCells(anchorYear, anchorMonth),
     [anchorYear, anchorMonth],
   );
   const weekDays = useMemo(() => getWeekDays(anchorDate), [anchorDate]);
 
-  // Monthly notes cloud-synced via Firestore (with safe local cache fallback)
+  // Separate monthly Notes card (localStorage + Firestore cloud sync)
   const [noteText, setNoteText] = useState<string>(() => readMonthlyNote(monthKey));
   const [noteStatus, setNoteStatus] = useState<'idle' | 'saving' | 'synced' | 'offline' | 'error'>('idle');
   const [noteSyncMsg, setNoteSyncMsg] = useState('');
@@ -144,6 +211,20 @@ export function CalendarView({
     };
   }, []);
 
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSettingsOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [settingsOpen]);
+
+  const handleSetFilter = (next: CalendarFilter) => {
+    setShowFilter(next);
+    writeShowFilter(next);
+  };
+
   const handleNoteChange = (nextVal: string) => {
     setNoteText(nextVal);
     setNoteStatus('saving');
@@ -173,40 +254,64 @@ export function CalendarView({
 
   const tasksByDate = useMemo(() => {
     const map = new Map<string, TaskItem[]>();
-    tasks.forEach((t) => {
-      if (!t.dueDate) return;
+    for (const t of tasks) {
+      if (!t.dueDate) continue;
       const list = map.get(t.dueDate) || [];
       list.push(t);
       map.set(t.dueDate, list);
-    });
+    }
     return map;
   }, [tasks]);
 
+  const diaryByDate = useMemo(() => {
+    const map = new Map<string, DiaryEntry[]>();
+    for (const e of diaryEntries) {
+      if (!e.entryDate) continue;
+      const list = map.get(e.entryDate) || [];
+      list.push(e);
+      map.set(e.entryDate, list);
+    }
+    return map;
+  }, [diaryEntries]);
+
+  const showTasks = showFilter === 'both' || showFilter === 'tasks';
+  const showDiary = showFilter === 'both' || showFilter === 'diary';
+
+  const selectedTasks = useMemo(() => {
+    const list = tasksByDate.get(selectedDate) || [];
+    // Keep NOT DONE first, then DONE — both clearly visible
+    return [...list].sort((a, b) => Number(a.completed) - Number(b.completed));
+  }, [tasksByDate, selectedDate]);
+
+  const selectedDiaryEntries = useMemo(
+    () => diaryByDate.get(selectedDate) || [],
+    [diaryByDate, selectedDate],
+  );
+
   const monthStatsByIndex = useMemo(() => {
-    return Array.from({ length: 12 }, (_, mIdx) => {
-      const prefix = `${anchorYear}-${String(mIdx + 1).padStart(2, '0')}`;
-      const list = tasks.filter((t) => t.dueDate && t.dueDate.startsWith(prefix));
-      const completed = list.filter((t) => t.completed).length;
-      const label = new Date(anchorYear, mIdx, 1).toLocaleDateString('en-US', { month: 'long' });
+    return Array.from({ length: 12 }, (_, idx) => {
+      const mKey = `${anchorYear}-${String(idx + 1).padStart(2, '0')}`;
+      const label = new Date(anchorYear, idx, 1).toLocaleDateString('en-US', { month: 'short' });
+      const matchingTasks = tasks.filter((t) => t.dueDate?.startsWith(mKey));
+      const matchingDiary = diaryEntries.filter((e) => e.entryDate?.startsWith(mKey));
       return {
-        monthIndex: mIdx,
-        monthKey: prefix,
+        monthIndex: idx,
+        monthKey: mKey,
         label,
-        total: list.length,
-        completed,
+        total: matchingTasks.length,
+        completed: matchingTasks.filter((t) => t.completed).length,
+        diaryCount: matchingDiary.length,
         isCurrentMonth:
-          anchorYear === todayObj.getFullYear() && mIdx === todayObj.getMonth(),
+          anchorYear === todayObj.getFullYear() && idx === todayObj.getMonth(),
       };
     });
-  }, [anchorYear, tasks, todayObj]);
-
-  const selectedTasks = tasksByDate.get(selectedDate) || [];
+  }, [anchorYear, tasks, diaryEntries, todayObj]);
 
   const isViewingCurrentPeriod = useMemo(() => {
     if (viewMode === 'year') return anchorYear === todayObj.getFullYear();
-    if (viewMode === 'week') return weekDays.some((w) => w.iso === today);
+    if (viewMode === 'week') return weekDays.some((d) => d.iso === today);
     return anchorYear === todayObj.getFullYear() && anchorMonth === todayObj.getMonth();
-  }, [viewMode, anchorYear, anchorMonth, weekDays, today, todayObj]);
+  }, [viewMode, anchorYear, anchorMonth, todayObj, weekDays, today]);
 
   const handleJumpToday = () => {
     setAnchorDate(today);
@@ -215,7 +320,9 @@ export function CalendarView({
 
   const handlePrev = () => {
     if (viewMode === 'week') {
-      setAnchorDate((prev) => addDaysISO(prev, -7));
+      const d = parseISODate(anchorDate);
+      d.setDate(d.getDate() - 7);
+      setAnchorDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
     } else if (viewMode === 'year') {
       setAnchorDate(`${anchorYear - 1}-${String(anchorMonth + 1).padStart(2, '0')}-01`);
     } else {
@@ -226,7 +333,9 @@ export function CalendarView({
 
   const handleNext = () => {
     if (viewMode === 'week') {
-      setAnchorDate((prev) => addDaysISO(prev, 7));
+      const d = parseISODate(anchorDate);
+      d.setDate(d.getDate() + 7);
+      setAnchorDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
     } else if (viewMode === 'year') {
       setAnchorDate(`${anchorYear + 1}-${String(anchorMonth + 1).padStart(2, '0')}-01`);
     } else {
@@ -249,284 +358,206 @@ export function CalendarView({
     setViewMode('month');
   };
 
-  const periodTitle = useMemo(() => {
-    if (viewMode === 'year') return String(anchorYear);
-    if (viewMode === 'week' && weekDays.length === 7) {
-      const start = parseISODate(weekDays[0].iso);
-      const end = parseISODate(weekDays[6].iso);
-      const sLabel = start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-      const eLabel = end.toLocaleDateString('en-US', {
-        month: start.getMonth() === end.getMonth() ? undefined : 'short',
-        day: 'numeric',
-        year: 'numeric',
-      });
-      return `${sLabel} – ${eLabel}`;
-    }
-    return anchorObj.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  }, [viewMode, anchorYear, anchorObj, weekDays]);
+  const renderSelectedDayContent = () => {
+    const nothingShown =
+      (!showTasks || selectedTasks.length === 0) &&
+      (!showDiary || selectedDiaryEntries.length === 0);
 
-  // Empty trailing columns in the 5-column monthly grid (used for inline NOTES block on sm:+)
-  const remainder = monthDays.length % 5; // 28->3, 29->4, 30->0, 31->1
-  const emptyCols = remainder === 0 ? 0 : 5 - remainder; // 28->2, 29->1, 30->5(new row), 31->4
-  const inlineNotesSpanClass =
-    emptyCols === 2
-      ? 'sm:col-span-2'
-      : emptyCols === 4
-        ? 'sm:col-span-4'
-        : emptyCols === 1
-          ? 'sm:col-span-5 md:col-span-1'
-          : 'sm:col-span-5';
-
-  const renderTaskList = (list: TaskItem[]) => {
-    if (list.length === 0) {
-      return (
-        <p className="py-6 text-[14px] text-[var(--text-muted)]">
-          No tasks scheduled for this date. A quiet open page.
-        </p>
-      );
-    }
     return (
-      <div className="space-y-2.5">
-        {list.map((t) => {
-          const isOverdue = !t.completed && Boolean(t.dueDate && t.dueDate < today);
-          return (
-            <div
-              key={t.id}
-              className={`flex items-start gap-2.5 rounded-xl border p-2.5 sm:p-3 transition-colors ${taskCardClass(t, today)}`}
-            >
+      <div className="space-y-5">
+        {/* 1. Tasks FIRST (both not done & done) */}
+        {showTasks && (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent-sage)]">
+                Tasks ({selectedTasks.length})
+              </p>
               <button
                 type="button"
-                onClick={() => onToggleTask(t.id)}
-                aria-label={t.completed ? `Mark "${t.title}" incomplete` : `Complete "${t.title}"`}
-                className="flex h-10 w-10 sm:h-7 sm:w-7 -ml-1 -mt-1 sm:ml-0 sm:mt-0 shrink-0 items-center justify-center rounded-lg"
+                onClick={() => {
+                  if (mobileSheetOpen) onCloseMobileSheet?.();
+                  onOpenNewTaskForDate(selectedDate);
+                }}
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-[var(--accent-olive-soft)] px-2.5 py-1 text-xs font-medium text-[var(--accent-sage)] hover:opacity-85"
               >
-                <span
-                  className={`flex h-5 w-5 items-center justify-center rounded-md border ${
-                    t.completed
-                      ? 'border-[var(--accent-olive)] bg-[var(--accent-olive)] text-white dark:text-[#090909]'
-                      : 'border-[var(--border-strong)]'
-                  }`}
-                >
-                  {t.completed && <Check className="h-3 w-3" strokeWidth={2.5} />}
-                </span>
+                <Plus className="h-3.5 w-3.5" />
+                Add task
               </button>
-
-              <div className="min-w-0 flex-1 pt-0.5">
-                <div className="flex items-start gap-2">
-                  {!t.completed && (
-                    <span
-                      className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${PRIORITY_DOT[t.priority]}`}
-                      aria-hidden="true"
-                    />
-                  )}
-                  <p
-                    className={`text-[14px] font-medium leading-snug break-words ${
-                      t.completed ? 'line-through text-[var(--text-muted)]' : 'text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {t.title}
-                  </p>
-                </div>
-                <p className="mt-0.5 font-mono text-[12px] text-[var(--text-muted)] tabular-nums flex flex-wrap items-center gap-x-1.5">
-                  <span>{t.category}</span>
-                  {isOverdue && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="text-[#c45c52] dark:text-[#e08b7e]">Overdue</span>
-                    </>
-                  )}
-                  {!t.completed && t.priority === 'high' && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="text-[#c45c52] dark:text-[#e08b7e]">High</span>
-                    </>
-                  )}
-                  {t.dueTime && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>{t.dueTime}</span>
-                    </>
-                  )}
-                </p>
-              </div>
-
-              {(onEditTask || onDeleteTask) && (
-                <div className="flex items-center shrink-0">
-                  {onEditTask && (
-                    <button
-                      type="button"
-                      onClick={() => onEditTask(t)}
-                      aria-label={`Edit "${t.title}"`}
-                      className="flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)]"
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                  {onDeleteTask && (
-                    <button
-                      type="button"
-                      onClick={() => onDeleteTask(t)}
-                      aria-label={`Delete "${t.title}"`}
-                      className="flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[#c45c52]/12 hover:text-[#c45c52] dark:hover:text-[#e08b7e]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              )}
             </div>
-          );
-        })}
+
+            {selectedTasks.length === 0 ? (
+              <p className="text-[13px] text-[var(--text-muted)] py-1">
+                No tasks scheduled for this date.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {selectedTasks.map((t) => {
+                  const isOverdue = !t.completed && Boolean(t.dueDate && t.dueDate < today);
+                  return (
+                    <div
+                      key={t.id}
+                      className={`flex items-start gap-2.5 rounded-xl border p-2.5 sm:p-3 transition-colors ${taskCardClass(t, today)}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onToggleTask(t.id)}
+                        aria-label={t.completed ? `Mark "${t.title}" incomplete` : `Complete "${t.title}"`}
+                        className="flex h-9 w-9 sm:h-7 sm:w-7 -ml-1 -mt-1 sm:ml-0 sm:mt-0 shrink-0 items-center justify-center rounded-lg"
+                      >
+                        <span
+                          className={`flex h-5 w-5 items-center justify-center rounded-md border ${
+                            t.completed
+                              ? 'border-[var(--accent-olive)] bg-[var(--accent-olive)] text-white dark:text-[#090909]'
+                              : 'border-[var(--border-strong)]'
+                          }`}
+                        >
+                          {t.completed && <Check className="h-3 w-3" strokeWidth={2.5} />}
+                        </span>
+                      </button>
+
+                      <div className="min-w-0 flex-1 pt-0.5">
+                        <p
+                          className={`text-[14px] font-medium leading-snug break-words ${
+                            t.completed ? 'line-through text-[var(--text-muted)]' : 'text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {t.title}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)] flex flex-wrap items-center gap-x-1.5">
+                          <span>{t.completed ? 'Done' : 'To do'}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{t.category}</span>
+                          {isOverdue && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-[#c45c52] dark:text-[#e08b7e]">Overdue</span>
+                            </>
+                          )}
+                        </p>
+                      </div>
+
+                      {(onEditTask || onDeleteTask) && (
+                        <div className="flex items-center shrink-0">
+                          {onEditTask && (
+                            <button
+                              type="button"
+                              onClick={() => onEditTask(t)}
+                              aria-label={`Edit "${t.title}"`}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)]"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          {onDeleteTask && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteTask(t)}
+                              aria-label={`Delete "${t.title}"`}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[#c45c52]/12 hover:text-[#c45c52]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 2. Diary entries BELOW tasks (mood dot + clickable heading opens exact entry!) */}
+        {showDiary && (
+          <div className={`space-y-2.5 ${showTasks ? 'border-t border-[var(--border-hairline)] pt-4' : ''}`}>
+            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent-sage)]">
+              Diary ({selectedDiaryEntries.length})
+            </p>
+            {selectedDiaryEntries.length === 0 ? (
+              <p className="text-[13px] text-[var(--text-muted)] py-1">
+                No diary entries written on this date.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {selectedDiaryEntries.map((entry) => {
+                  const moodMeta = getMoodMeta(entry.mood);
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      onClick={() => {
+                        if (mobileSheetOpen) onCloseMobileSheet?.();
+                        onOpenDiaryEntry?.(entry);
+                      }}
+                      className="flex w-full items-center gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] px-3.5 py-3 text-left transition-colors hover:border-[var(--accent-sage)]"
+                    >
+                      <span
+                        className="h-3 w-3 shrink-0 rounded-full border border-black/15"
+                        style={{ backgroundColor: moodMeta.color }}
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[14px] font-medium text-[var(--text-primary)]">
+                          {entry.title || 'Untitled page'}
+                        </p>
+                        <p className="font-mono text-[11px] text-[var(--text-muted)]">
+                          {moodMeta.label} · Tap to read
+                        </p>
+                      </div>
+                      <BookOpen className="h-4 w-4 shrink-0 text-[var(--accent-sage)]" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {nothingShown && (
+          <p className="py-4 text-center text-xs text-[var(--text-muted)]">
+            A quiet open page.
+          </p>
+        )}
       </div>
     );
   };
 
-  const renderNotesBlock = (extraClass = '') => (
-    <div
-      className={`flex flex-col border border-[var(--border-hairline)] bg-[var(--bg-paper-solid)] p-3 sm:p-3.5 ${extraClass}`}
-    >
-      <div className="flex items-center justify-between gap-2 pb-1.5">
-        <label
-          htmlFor={`calendar-notes-${monthKey}`}
-          className="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--accent-sage)]"
-        >
-          Notes
-        </label>
-        <span className="font-mono text-[11px] text-[var(--text-muted)]">
-          {noteStatus === 'saving'
-            ? 'Syncing...'
-            : noteStatus === 'synced'
-              ? 'Synced'
-              : noteStatus === 'offline'
-                ? 'Offline'
-                : noteStatus === 'error'
-                  ? noteSyncMsg || 'Sync paused'
-                  : ''}
-        </span>
-      </div>
-      <textarea
-        id={`calendar-notes-${monthKey}`}
-        value={noteText}
-        onChange={(e) => handleNoteChange(e.target.value)}
-        placeholder={`Monthly notes for ${anchorObj.toLocaleDateString('en-US', { month: 'long' })}...`}
-        rows={emptyCols === 1 ? 3 : 3}
-        className="lined-paper w-full flex-1 min-h-[96px] sm:min-h-[82px] resize-y rounded-lg bg-transparent px-1 py-0.5 text-[16px] sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
-      />
-    </div>
-  );
-
   return (
-    <div className="space-y-6 sm:space-y-8 pb-6 sm:pb-12">
+    <div className="space-y-6 pb-8 sm:pb-12">
+      {/* Editorial Printed-Planner Header: 2026 / 01 / JAN. left + controls & Settings right */}
       <ScrollReveal>
-        <div className="space-y-4">
-          <div>
-            <p className="font-mono text-[12px] uppercase tracking-[0.18em] text-[var(--accent-sage)] flex items-center gap-1.5">
-              <span>Seasons &amp; days</span>
-              <StarDoodle className="h-3.5 w-3.5 animate-doodle-float" />
-            </p>
-            <h1 className="mt-1 text-[28px] sm:text-4xl font-medium tracking-tight text-[var(--text-primary)] leading-[1.12]">
-              Calendar
-            </h1>
-            <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
-              Tap any date to inspect its list or tuck a new task onto the page.
-            </p>
-          </div>
-
-          {/* Desktop-only larger view selector placed ABOVE the calendar container */}
-          <div
-            role="tablist"
-            aria-label="Calendar view mode"
-            className="hidden md:grid w-full max-w-md grid-cols-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-paper)] p-1.5 min-h-[50px] shadow-xs"
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <button
+            type="button"
+            onClick={handleJumpToday}
+            title={isViewingCurrentPeriod ? 'Current period' : 'Jump back to today'}
+            className="group flex items-baseline gap-3 text-left min-w-0"
           >
-            {(
-              [
-                { id: 'month', label: 'Monthly' },
-                { id: 'week', label: 'Weekly' },
-                { id: 'year', label: 'Yearly' },
-              ] as const
-            ).map((opt) => {
-              const active = viewMode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setViewMode(opt.id)}
-                  className={`min-h-[38px] rounded-xl px-5 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
-                      : 'text-[var(--text-muted)] hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </ScrollReveal>
-
-      <div className={viewMode === 'year' ? '' : 'grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start'}>
-        <ScrollReveal
-          className={`${viewMode === 'year' ? '' : 'lg:col-span-8'} paper-card rounded-2xl p-3.5 sm:p-6 space-y-4 sm:space-y-5 min-w-0`}
-        >
-          {/* Integrated Calendar header: Period title + < > arrows + Monthly | Weekly | Yearly tabs */}
-          <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4">
-            <div className="flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={handleJumpToday}
-                title={isViewingCurrentPeriod ? 'Current period' : 'Jump to today'}
-                className="group min-w-0 text-left"
-              >
-                <h2 className="text-[20px] sm:text-2xl font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-sage)] transition-colors truncate">
-                  {periodTitle}
-                </h2>
-                {!isViewingCurrentPeriod && (
-                  <span className="block font-mono text-[11px] text-[var(--accent-sage)]">
-                    Jump to today
-                  </span>
-                )}
-              </button>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={handlePrev}
-                  aria-label={
-                    viewMode === 'week'
-                      ? 'Previous week'
-                      : viewMode === 'year'
-                        ? 'Previous year'
-                        : 'Previous month'
-                  }
-                  className="flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleNext}
-                  aria-label={
-                    viewMode === 'week'
-                      ? 'Next week'
-                      : viewMode === 'year'
-                        ? 'Next year'
-                        : 'Next month'
-                  }
-                  className="flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-              </div>
+            <div className="leading-none">
+              <span className="block font-mono text-[11px] tracking-[0.22em] text-[var(--text-muted)] tabular-nums">
+                {anchorYear}
+              </span>
+              <span className="block font-serif text-5xl sm:text-6xl font-medium tracking-tight text-[var(--text-primary)] group-hover:text-[var(--accent-sage)] transition-colors tabular-nums leading-[0.95]">
+                {viewMode === 'year' ? anchorYear : monthNum}
+              </span>
             </div>
+            {viewMode !== 'year' && (
+              <div className="flex items-center gap-2 pb-1">
+                <span className="font-serif text-2xl sm:text-3xl font-medium tracking-[0.06em] text-[var(--text-primary)] group-hover:text-[var(--accent-sage)] transition-colors">
+                  {monthShort}
+                </span>
+                <MonthAccent monthIndex={anchorMonth} />
+              </div>
+            )}
+          </button>
 
-            {/* Mobile-only selector preserved unchanged inside the calendar container */}
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+            {/* Compact Monthly | Weekly | Yearly switcher */}
             <div
               role="tablist"
               aria-label="Calendar view mode"
-              className="grid md:hidden w-full grid-cols-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] p-1 min-h-[42px]"
+              className="inline-flex rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper)] p-1"
             >
               {(
                 [
@@ -543,9 +574,9 @@ export function CalendarView({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setViewMode(opt.id)}
-                    className={`min-h-[34px] rounded-lg px-3 sm:px-4 py-1.5 text-[13px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
+                    className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                       active
-                        ? 'bg-[var(--bg-paper-solid)] text-[var(--accent-sage)] shadow-xs'
+                        ? 'bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -554,200 +585,251 @@ export function CalendarView({
                 );
               })}
             </div>
-          </div>
 
-          {/* MONTHLY VIEW — 5-column sequential planner (01-05, 06-10, ..., 26-30, 31 + NOTES) */}
+            <div className="flex items-center gap-1.5 relative">
+              <button
+                type="button"
+                onClick={handlePrev}
+                aria-label="Previous period"
+                className="flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleNext}
+                aria-label="Next period"
+                className="flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+
+              {/* Upper-right Calendar Settings Icon */}
+              <button
+                type="button"
+                onClick={() => setSettingsOpen((o) => !o)}
+                aria-label="Calendar display settings"
+                aria-expanded={settingsOpen}
+                className={`flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-xl border transition-colors ${
+                  settingsOpen
+                    ? 'border-[var(--accent-sage)] bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]'
+                }`}
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+              </button>
+
+              <AnimatePresence>
+                {settingsOpen && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Close calendar settings"
+                      onClick={() => setSettingsOpen(false)}
+                      className="fixed inset-0 z-20 cursor-default bg-transparent"
+                    />
+                    <motion.div
+                      initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                      transition={{ duration: 0.14 }}
+                      className="paper-card absolute right-0 top-12 z-30 w-56 rounded-2xl p-4 space-y-3 shadow-xl"
+                    >
+                      <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent-sage)]">
+                        Show on calendar
+                      </p>
+                      <div role="radiogroup" aria-label="Show on calendar" className="space-y-1.5">
+                        {(
+                          [
+                            { id: 'tasks', label: 'Tasks' },
+                            { id: 'diary', label: 'Diary' },
+                            { id: 'both', label: 'Both' },
+                          ] as const
+                        ).map((opt) => {
+                          const active = showFilter === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              onClick={() => {
+                                handleSetFilter(opt.id);
+                                setSettingsOpen(false);
+                              }}
+                              className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
+                                active
+                                  ? 'bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
+                                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-paper-soft)]'
+                              }`}
+                            >
+                              <span>{opt.label}</span>
+                              {active && <Check className="h-3.5 w-3.5" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+        </div>
+      </ScrollReveal>
+
+      {/* Main Calendar + Selected Day */}
+      <div className={viewMode === 'year' ? '' : 'grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start'}>
+        <section
+          className={`${viewMode === 'year' ? '' : 'lg:col-span-8'} paper-card rounded-3xl px-3 py-4 sm:p-6 min-w-0`}
+        >
+          {/* MONTHLY VIEW — airy, borderless editorial 7-column S M T W T F S */}
           {viewMode === 'month' && (
             <div className="space-y-3">
-              <div className="grid grid-cols-5 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--border-hairline)] gap-px">
-                {monthDays.map((cell) => {
-                  const dayTasks = tasksByDate.get(cell.iso) || [];
+              <div className="grid grid-cols-7 pb-2 border-b border-[var(--border-hairline)]">
+                {WEEKDAY_INITIALS.map((label, idx) => (
+                  <span
+                    key={`${label}-${idx}`}
+                    className={`text-center font-mono text-[11px] sm:text-xs font-medium tracking-[0.14em] ${
+                      idx === 0 || idx === 6
+                        ? 'text-[var(--accent-sage)]'
+                        : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {label}
+                  </span>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-y-2 sm:gap-y-3 gap-x-1">
+                {monthCells.map((cell) => {
+                  const dayTasks = showTasks ? tasksByDate.get(cell.iso) || [] : [];
+                  const dayDiaries = showDiary ? diaryByDate.get(cell.iso) || [] : [];
+                  const latestMood = dayDiaries[0] ? getMoodMeta(dayDiaries[0].mood) : null;
                   const isToday = cell.iso === today;
                   const isSelected = cell.iso === selectedDate;
+                  const openCount = dayTasks.filter((t) => !t.completed).length;
+
                   return (
                     <button
                       key={cell.iso}
                       type="button"
                       onClick={() => handleSelectDate(cell.iso)}
-                      aria-label={`${formatFriendlyDate(cell.iso)}, ${dayTasks.length} tasks`}
-                      className={`relative flex min-h-[76px] sm:min-h-[104px] flex-col justify-between p-2 sm:p-2.5 text-left transition-colors ${
+                      aria-label={`${formatFriendlyDate(cell.iso)}${dayTasks.length ? `, ${dayTasks.length} tasks` : ''}${dayDiaries.length ? `, ${dayDiaries.length} diary entries` : ''}`}
+                      className={`group relative flex min-h-[54px] sm:min-h-[72px] flex-col items-center justify-start rounded-2xl px-1 pt-2 pb-1.5 transition-colors ${
+                        !cell.inMonth ? 'opacity-30' : ''
+                      } ${
                         isSelected
-                          ? 'bg-[var(--accent-olive-soft)] ring-1 ring-inset ring-[var(--accent-sage)]'
-                          : isToday
-                            ? 'bg-[var(--bg-paper-solid)]'
-                            : 'bg-[var(--bg-canvas)] hover:bg-[var(--bg-paper-soft)]'
+                          ? 'bg-[var(--accent-olive-soft)]'
+                          : 'hover:bg-[var(--bg-paper-soft)]/70'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1 w-full">
+                      {/* Date numeral + subtle Mood Dot at top-right corner */}
+                      <div className="relative inline-flex items-center justify-center">
                         <span
-                          className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 font-mono text-[12px] sm:text-[13px] tabular-nums ${
+                          className={`inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full font-mono text-[13px] sm:text-[14px] tabular-nums transition-colors ${
                             isToday
                               ? 'bg-[var(--accent-olive)] font-medium text-white dark:text-[#090909]'
                               : isSelected
-                                ? 'font-medium text-[var(--text-primary)]'
-                                : 'text-[var(--text-secondary)]'
+                                ? 'font-semibold text-[var(--accent-sage)] ring-1 ring-[var(--accent-sage)]/50'
+                                : 'text-[var(--text-primary)]'
                           }`}
                         >
-                          {cell.label}
+                          {cell.day}
                         </span>
-                        <span className="font-mono text-[10px] sm:text-[11px] uppercase tracking-wide text-[var(--text-muted)]">
-                          {parseISODate(cell.iso).toLocaleDateString('en-US', { weekday: 'short' })}
-                        </span>
-                      </div>
-
-                      {/* Mobile task indicators: crisp dots + count badge (no ugly clipping) */}
-                      <div className="mt-1.5 sm:hidden flex flex-wrap items-center gap-1">
-                        {dayTasks.slice(0, 3).map((t) => (
+                        {latestMood && (
                           <span
-                            key={t.id}
-                            className={`h-2 w-2 rounded-full ${
-                              t.completed ? 'bg-[var(--border-strong)]' : PRIORITY_DOT[t.priority]
-                            }`}
+                            title={`Mood: ${latestMood.label}`}
+                            style={{ backgroundColor: latestMood.color }}
+                            className="absolute -right-1 -top-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[var(--bg-paper-solid)]"
                             aria-hidden="true"
                           />
-                        ))}
-                        {dayTasks.length > 3 && (
-                          <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums leading-none">
-                            +{dayTasks.length - 3}
-                          </span>
                         )}
                       </div>
 
-                      {/* Desktop task preview: up to 3 readable truncated lines */}
-                      <div className="mt-1.5 hidden sm:block space-y-0.5 overflow-hidden w-full">
-                        {dayTasks.slice(0, 3).map((t) => (
-                          <p
-                            key={t.id}
-                            className={`flex items-center gap-1.5 truncate text-[12px] leading-tight ${
-                              t.completed
-                                ? 'line-through text-[var(--text-muted)]'
-                                : 'text-[var(--text-primary)]'
-                            }`}
-                          >
+                      {/* Subtle task marker dots below date */}
+                      {dayTasks.length > 0 && (
+                        <div className="mt-1.5 flex items-center justify-center gap-1">
+                          {dayTasks.slice(0, 3).map((t) => (
                             <span
-                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                              key={t.id}
+                              className={`h-1.5 w-1.5 rounded-full ${
                                 t.completed ? 'bg-[var(--border-strong)]' : PRIORITY_DOT[t.priority]
                               }`}
                               aria-hidden="true"
                             />
-                            <span className="truncate">{t.title}</span>
-                          </p>
-                        ))}
-                        {dayTasks.length > 3 && (
-                          <p className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
-                            +{dayTasks.length - 3} more
-                          </p>
-                        )}
-                      </div>
+                          ))}
+                          {openCount > 3 && (
+                            <span className="font-mono text-[9px] text-[var(--text-muted)] leading-none">
+                              +
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </button>
                   );
                 })}
-
-                {/* Inline NOTES block on sm:+ filling remaining slots (or full row on 30-day months) */}
-                {emptyCols > 0 && renderNotesBlock(`hidden sm:flex ${inlineNotesSpanClass} border-0`)}
               </div>
-
-              {/* Full-width NOTES block directly below grid on narrow mobile (and 30-day months) */}
-              {emptyCols === 0 ? (
-                <div className="overflow-hidden rounded-xl border border-[var(--border-hairline)]">
-                  {renderNotesBlock('border-0')}
-                </div>
-              ) : (
-                <div className="sm:hidden overflow-hidden rounded-xl border border-[var(--border-hairline)]">
-                  {renderNotesBlock('border-0')}
-                </div>
-              )}
             </div>
           )}
 
-          {/* WEEKLY VIEW — vertical 7-day planner stack on mobile, spacious grid on lg:+ */}
+          {/* WEEKLY VIEW */}
           {viewMode === 'week' && (
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {weekDays.map((wd) => {
-                const dayTasks = tasksByDate.get(wd.iso) || [];
+                const dayTasks = showTasks ? tasksByDate.get(wd.iso) || [] : [];
+                const dayDiaries = showDiary ? diaryByDate.get(wd.iso) || [] : [];
+                const moodMeta = dayDiaries[0] ? getMoodMeta(dayDiaries[0].mood) : null;
                 const isToday = wd.iso === today;
                 const isSelected = wd.iso === selectedDate;
                 return (
-                  <div
+                  <button
                     key={wd.iso}
+                    type="button"
                     onClick={() => handleSelectDate(wd.iso)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        handleSelectDate(wd.iso);
-                      }
-                    }}
-                    className={`rounded-xl border p-3.5 sm:p-4 text-left transition-colors cursor-pointer ${
+                    className={`rounded-2xl border p-4 text-left transition-colors ${
                       isSelected
                         ? 'border-[var(--accent-sage)] bg-[var(--accent-olive-soft)]'
                         : isToday
                           ? 'border-[var(--accent-olive)] bg-[var(--bg-paper-solid)]'
-                          : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)]/50 hover:border-[var(--border-strong)]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5">
                         <span
-                          className={`inline-flex h-8 min-w-8 items-center justify-center rounded-full px-2 font-mono text-[13px] tabular-nums ${
+                          className={`inline-flex h-8 w-8 items-center justify-center rounded-full font-mono text-xs tabular-nums ${
                             isToday
-                              ? 'bg-[var(--accent-olive)] font-medium text-white dark:text-[#090909]'
+                              ? 'bg-[var(--accent-olive)] text-white dark:text-[#090909]'
                               : 'bg-[var(--bg-paper-soft)] text-[var(--text-primary)]'
                           }`}
                         >
-                          {String(wd.day).padStart(2, '0')}
+                          {wd.day}
                         </span>
-                        <div>
-                          <p className="font-mono text-[12px] uppercase tracking-wider text-[var(--accent-sage)]">
-                            {wd.weekday}
-                          </p>
-                          <p className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
-                            {dayTasks.length} {dayTasks.length === 1 ? 'task' : 'tasks'}
-                          </p>
-                        </div>
+                        <span className="font-mono text-xs uppercase tracking-wider text-[var(--accent-sage)]">
+                          {wd.weekday}
+                        </span>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenNewTaskForDate(wd.iso);
-                        }}
-                        aria-label={`Add task for ${wd.iso}`}
-                        className="flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-solid)] text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)]"
-                      >
-                        <Plus className="h-4 w-4" />
-                      </button>
+                      {moodMeta && (
+                        <span
+                          style={{ backgroundColor: moodMeta.color }}
+                          className="h-2.5 w-2.5 rounded-full border border-black/15"
+                          title={`Mood: ${moodMeta.label}`}
+                        />
+                      )}
                     </div>
-
-                    {dayTasks.length > 0 && (
-                      <div className="mt-3 space-y-1.5 border-t border-[var(--border-hairline)] pt-2.5">
-                        {dayTasks.map((t) => (
-                          <p
-                            key={t.id}
-                            className={`flex items-center gap-2 text-[14px] leading-snug break-words ${
-                              t.completed ? 'line-through text-[var(--text-muted)]' : 'text-[var(--text-primary)]'
-                            }`}
-                          >
-                            <span
-                              className={`h-2 w-2 shrink-0 rounded-full ${
-                                t.completed ? 'bg-[var(--border-strong)]' : PRIORITY_DOT[t.priority]
-                              }`}
-                              aria-hidden="true"
-                            />
-                            <span>{t.title}</span>
-                          </p>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                    <p className="mt-2 font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                      {showTasks ? `${dayTasks.length} ${dayTasks.length === 1 ? 'task' : 'tasks'}` : ''}
+                      {showTasks && showDiary ? ' · ' : ''}
+                      {showDiary ? `${dayDiaries.length} diary` : ''}
+                    </p>
+                  </button>
                 );
               })}
             </div>
           )}
 
-          {/* YEARLY VIEW — 12 selectable month overview cards */}
+          {/* YEARLY VIEW */}
           {viewMode === 'year' && (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
               {monthStatsByIndex.map((m) => {
@@ -757,31 +839,30 @@ export function CalendarView({
                     key={m.monthKey}
                     type="button"
                     onClick={() => handleSelectYearMonth(m.monthIndex)}
-                    className={`flex min-h-[112px] flex-col justify-between rounded-xl border p-3.5 sm:p-4 text-left transition-all hover:-translate-y-0.5 ${
+                    className={`flex min-h-[108px] flex-col justify-between rounded-2xl border p-4 text-left transition-all hover:-translate-y-0.5 ${
                       m.isCurrentMonth
                         ? 'border-[var(--accent-sage)] bg-[var(--accent-olive-soft)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)]/50 hover:border-[var(--border-strong)]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-serif text-[17px] sm:text-lg font-medium text-[var(--text-primary)]">
+                      <span className="font-serif text-lg font-medium text-[var(--text-primary)]">
                         {m.label}
                       </span>
                       {m.isCurrentMonth && (
-                        <span className="shrink-0 rounded-full bg-[var(--accent-olive)] px-2 py-0.5 font-mono text-[10px] text-white dark:text-[#090909]">
+                        <span className="rounded-full bg-[var(--accent-olive)] px-2 py-0.5 font-mono text-[10px] text-white dark:text-[#090909]">
                           Now
                         </span>
                       )}
                     </div>
-
-                    <div className="mt-3 space-y-2">
-                      <div className="flex items-baseline justify-between font-mono text-[12px] text-[var(--text-muted)] tabular-nums">
-                        <span>{m.total === 0 ? 'Quiet' : `${m.total} scheduled`}</span>
-                        {m.total > 0 && <span>{m.completed}/{m.total}</span>}
+                    <div className="mt-3 space-y-1.5">
+                      <div className="flex items-baseline justify-between font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                        <span>{m.total === 0 && m.diaryCount === 0 ? 'Quiet' : `${m.total} tasks`}</span>
+                        {m.diaryCount > 0 && <span>{m.diaryCount} pages</span>}
                       </div>
                       <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--accent-olive-soft)]">
                         <div
-                          className="h-full rounded-full bg-[var(--accent-sage)] transition-all"
+                          className="h-full rounded-full bg-[var(--accent-sage)]"
                           style={{ width: `${m.total === 0 ? 0 : Math.max(8, pct)}%` }}
                         />
                       </div>
@@ -791,34 +872,56 @@ export function CalendarView({
               })}
             </div>
           )}
-        </ScrollReveal>
+        </section>
 
-        {/* Desktop Selected day sidebar panel */}
+        {/* Desktop Selected Day panel */}
         {viewMode !== 'year' && (
-          <ScrollReveal delay={0.08} className="hidden lg:block lg:col-span-4 paper-card rounded-2xl p-6 space-y-5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="font-mono text-[12px] uppercase tracking-[0.18em] text-[var(--accent-sage)]">
-                  Selected day
-                </p>
-                <h3 className="mt-1 font-mono text-lg font-medium tracking-tight text-[var(--text-primary)]">
-                  {formatFriendlyDate(selectedDate)}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => onOpenNewTaskForDate(selectedDate)}
-                aria-label={`Add task for ${selectedDate}`}
-                className="inline-flex min-h-[40px] items-center gap-1 rounded-xl bg-[var(--accent-olive)] px-3 py-2 text-xs font-medium text-white dark:text-[#090909] hover:opacity-90 whitespace-nowrap"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add task
-              </button>
+          <aside className="hidden lg:block lg:col-span-4 paper-card rounded-3xl p-6 space-y-4">
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--accent-sage)]">
+                Selected day
+              </p>
+              <h2 className="mt-1 font-serif text-xl font-medium text-[var(--text-primary)]">
+                {formatFriendlyDate(selectedDate)}
+              </h2>
             </div>
-            {renderTaskList(selectedTasks)}
-          </ScrollReveal>
+            {renderSelectedDayContent()}
+          </aside>
         )}
       </div>
+
+      {/* Detached Separate NOTES Card below the Calendar */}
+      {viewMode !== 'year' && (
+        <section className="paper-card rounded-3xl p-5 sm:p-6 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor={`calendar-notes-${monthKey}`}
+              className="font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-[var(--accent-sage)]"
+            >
+              Notes · {anchorObj.toLocaleDateString('en-US', { month: 'long' })}
+            </label>
+            <span className="font-mono text-[11px] text-[var(--text-muted)]">
+              {noteStatus === 'saving'
+                ? 'Syncing...'
+                : noteStatus === 'synced'
+                  ? 'Synced'
+                  : noteStatus === 'offline'
+                    ? 'Saved on device'
+                    : noteStatus === 'error'
+                      ? noteSyncMsg || 'Sync paused'
+                      : ''}
+            </span>
+          </div>
+          <textarea
+            id={`calendar-notes-${monthKey}`}
+            value={noteText}
+            onChange={(e) => handleNoteChange(e.target.value)}
+            placeholder={`Monthly thoughts, reminders, or intentions for ${anchorObj.toLocaleDateString('en-US', { month: 'long' })}...`}
+            rows={4}
+            className="w-full min-h-[110px] resize-y rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] px-4 py-3.5 text-[16px] sm:text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
+          />
+        </section>
+      )}
 
       {/* Mobile Selected Day Bottom Sheet (wired to Android Back button via History API) */}
       <AnimatePresence>
@@ -831,7 +934,7 @@ export function CalendarView({
             className="lg:hidden fixed inset-0 z-40 flex items-end bg-black/55"
             role="dialog"
             aria-modal="true"
-            aria-label={`Tasks for ${formatFriendlyDate(selectedDate)}`}
+            aria-label={`Details for ${formatFriendlyDate(selectedDate)}`}
             onClick={(e) => {
               if (e.target === e.currentTarget) onCloseMobileSheet?.();
             }}
@@ -841,7 +944,7 @@ export function CalendarView({
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={{ duration: 0.24, ease: PAPER_EASE }}
-              className="w-full max-h-[80vh] flex flex-col rounded-t-3xl border-t border-[var(--border-hairline)] bg-[var(--bg-paper-solid)] px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] shadow-2xl"
+              className="w-full max-h-[82vh] flex flex-col rounded-t-3xl border-t border-[var(--border-hairline)] bg-[var(--bg-paper-solid)] px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] shadow-2xl"
             >
               <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[var(--border-strong)]" aria-hidden="true" />
               <div className="flex items-start justify-between gap-3 pb-3 border-b border-[var(--border-hairline)]">
@@ -849,7 +952,7 @@ export function CalendarView({
                   <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--accent-sage)]">
                     Selected day
                   </p>
-                  <h3 className="mt-0.5 font-mono text-base font-medium text-[var(--text-primary)]">
+                  <h3 className="mt-0.5 font-serif text-lg font-medium text-[var(--text-primary)]">
                     {formatFriendlyDate(selectedDate)}
                   </h3>
                 </div>
@@ -862,22 +965,9 @@ export function CalendarView({
                   <X className="h-5 w-5" />
                 </button>
               </div>
-
               <div className="mt-3 flex-1 overflow-y-auto pr-0.5">
-                {renderTaskList(selectedTasks)}
+                {renderSelectedDayContent()}
               </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  onCloseMobileSheet?.();
-                  onOpenNewTaskForDate(selectedDate);
-                }}
-                className="mt-4 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-olive)] px-4 py-2.5 text-sm font-medium text-white dark:text-[#090909]"
-              >
-                <Plus className="h-4 w-4" />
-                Add task for this day
-              </button>
             </motion.div>
           </motion.div>
         )}

@@ -48,12 +48,21 @@ const ai = new GoogleGenAI({
 });
 
 interface ContextTask {
+  id?: string;
   title: string;
   completed: boolean;
   priority: string;
   dueDate?: string;
   dueTime?: string;
   category?: string;
+}
+
+interface CompanionOnboardingContext {
+  experienceLevel?: string;
+  primaryPurposes?: string[];
+  routinePreference?: string;
+  checkInStyle?: string;
+  preferredLanguage?: string;
 }
 
 interface ChatHistoryMessage {
@@ -68,17 +77,31 @@ interface SharedDiarySnippet {
   body: string;
 }
 
-function getPersonaInstruction(name: string, vibe: string): string {
+function getPersonaInstruction(name: string, onboarding?: CompanionOnboardingContext): string {
   const safeName = (name || 'Milo').slice(0, 40);
-  const shared =
-    'Adapt your reply length naturally—short and snappy for quick questions, deeper and structured when the user genuinely needs to think something through. Match the user\'s language seamlessly (English, Hinglish, or natural code-switching in whatever language they write in). Never spam slang or forced catchphrases, never invent fake data, and never pretend to be human or have human consciousness.';
-  if (vibe === 'coach') {
-    return `You are ${safeName}, a sharp, honest, witty productivity partner inside "TheBook". Be frank, practical, and zero corporate fluff—light casual humor when it fits, straight talk when they\'re stalling, genuine encouragement when they move. ${shared}`;
-  }
-  if (vibe === 'calm') {
-    return `You are ${safeName}, a grounded, thoughtful late-night listener inside "TheBook". Stay calm, clear-headed, quietly funny when appropriate, and real without toxic positivity. ${shared}`;
-  }
-  return `You are ${safeName}, a frank, witty, warm AI companion inside "TheBook". Read the room—validate first if they\'re venting, pick one clear next step if they\'re overwhelmed, and give candid real talk when planning. ${shared}`;
+  const lang = onboarding?.preferredLanguage || 'English';
+  const style = onboarding?.checkInStyle || 'Soft & encouraging';
+  const exp = onboarding?.experienceLevel || '';
+  const routine = onboarding?.routinePreference || '';
+  const goals = Array.isArray(onboarding?.primaryPurposes)
+    ? onboarding.primaryPurposes.slice(0, 6).join(', ')
+    : '';
+
+  const userProfileHints = [
+    lang === 'Hinglish'
+      ? 'Reply naturally in warm Hinglish (Roman Hindi + English).'
+      : lang === 'Mix of both'
+        ? 'Match whichever language they use (natural English or Hinglish).'
+        : 'Reply in warm, natural English (or match their language if they switch).',
+    style ? `Preferred check-in energy: ${style}.` : '',
+    exp ? `User planner experience: ${exp}.` : '',
+    routine ? `Daily rhythm: ${routine}.` : '',
+    goals ? `Goals in TheBook: ${goals}.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return `You are ${safeName}, a sweet, warm, encouraging, genuinely caring AI companion inside "TheBook". Have a lovey, cozy, good-hearted attitude—never rude, snarky, harsh, or cold. Keep replies SHORT by default: 1–3 cozy, natural lines max (never long essays unless the user explicitly asks for a detailed breakdown or plan). Validate feelings warmly, celebrate small wins, and keep next steps gentle and doable. ${userProfileHints} Never invent fake stats and never pretend to be human.`;
 }
 
 function buildContextSummary(payload: {
@@ -89,33 +112,29 @@ function buildContextSummary(payload: {
   sharedDiaryEntry?: SharedDiarySnippet | null;
   connectedContext?: string;
 }): string {
-  const tasks = Array.isArray(payload.tasks) ? payload.tasks.slice(0, 30) : [];
+  const tasks = Array.isArray(payload.tasks) ? payload.tasks.slice(0, 25) : [];
   const pending = tasks.filter((t) => !t.completed);
   const completed = tasks.filter((t) => t.completed);
   const today = payload.today || new Date().toISOString().slice(0, 10);
 
-  const priorityTag = (p: string) => (p === 'high' ? 'high' : p === 'medium' ? 'medium' : 'low');
   const formatTask = (t: ContextTask) =>
-    `- ${String(t.title || '').slice(0, 120)} [${priorityTag(t.priority)}${t.dueDate ? `, due ${String(t.dueDate).slice(0, 20)}` : ''}]`;
+    `- [${t.id ? String(t.id).slice(0, 60) : 'task'}] ${String(t.title || '').slice(0, 90)}${t.dueDate ? ` (due ${String(t.dueDate).slice(0, 20)})` : ''}`;
 
   const lines: string[] = [
     `Today: ${today}${payload.userName ? ` | User: ${payload.userName}` : ''}`,
-    payload.dailyIntention ? `Intention: "${payload.dailyIntention.slice(0, 200)}"` : '',
     `Tasks: ${completed.length} done, ${pending.length} pending.`,
-    ...pending.slice(0, 12).map(formatTask),
+    ...pending.slice(0, 15).map(formatTask),
   ];
 
   if (payload.connectedContext && payload.connectedContext.trim()) {
-    lines.push('Connected Apps (real synced data — never invent stats, never shame, no medical advice):');
-    lines.push(payload.connectedContext.trim().slice(0, 1400));
+    lines.push('Connected Apps (real data only — never invent stats):');
+    lines.push(payload.connectedContext.trim().slice(0, 700));
   }
 
   if (payload.sharedDiaryEntry?.body) {
     lines.push(
-      `Shared diary snippet (${String(payload.sharedDiaryEntry.mood || '').slice(0, 24)}): """${payload.sharedDiaryEntry.body.slice(0, 1200)}"""`,
+      `Shared diary (${String(payload.sharedDiaryEntry.mood || '').slice(0, 24)}): """${payload.sharedDiaryEntry.body.slice(0, 900)}"""`,
     );
-  } else {
-    lines.push('Privacy: You cannot see private diary entries.');
   }
   return lines.filter(Boolean).join('\n');
 }
@@ -271,41 +290,6 @@ async function requireVerifiedFirebaseAuth(
   }
 }
 
-// --- In-memory salted SHA-256 OTP store (10-min TTL, bounded, rate-limited, constant-time compare) ---
-interface OtpRecord {
-  salt: string;
-  hash: string;
-  expiresAt: number;
-  attempts: number;
-  lastSentAt: number;
-}
-const otpStore = new Map<string, OtpRecord>();
-const OTP_MAX_STORE_SIZE = 2000;
-const OTP_TTL_MS = 10 * 60 * 1000;
-const OTP_COOLDOWN_MS = 60 * 1000;
-const OTP_MAX_ATTEMPTS = 5;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-
-function hashOtp(code: string, salt: string): string {
-  return crypto.createHash('sha256').update(`${salt}:${code}`).digest('hex');
-}
-
-function pruneExpiredOtps(): void {
-  const now = Date.now();
-  otpStore.forEach((record, key) => {
-    if (record.expiresAt < now) otpStore.delete(key);
-  });
-  if (otpStore.size > OTP_MAX_STORE_SIZE) {
-    const excess = otpStore.size - OTP_MAX_STORE_SIZE;
-    let removed = 0;
-    for (const key of otpStore.keys()) {
-      otpStore.delete(key);
-      removed += 1;
-      if (removed >= excess) break;
-    }
-  }
-}
-
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
@@ -321,10 +305,21 @@ app.use((_req, res, next) => {
 app.use(express.json({ limit: '100kb' }));
 app.use(cookieParser());
 
-const otpSendLimiter = createRateLimiter(15 * 60 * 1000, 10);
-const otpVerifyLimiter = createRateLimiter(15 * 60 * 1000, 20);
 const aiLimiter = createRateLimiter(60 * 1000, 30);
 const integrationLimiter = createRateLimiter(60 * 1000, 40);
+
+function parseOnboardingContext(raw: unknown): CompanionOnboardingContext {
+  const o = isRecord(raw) ? raw : {};
+  return {
+    experienceLevel: typeof o.experienceLevel === 'string' ? o.experienceLevel.slice(0, 60) : undefined,
+    primaryPurposes: Array.isArray(o.primaryPurposes)
+      ? o.primaryPurposes.map(String).slice(0, 8)
+      : undefined,
+    routinePreference: typeof o.routinePreference === 'string' ? o.routinePreference.slice(0, 60) : undefined,
+    checkInStyle: typeof o.checkInStyle === 'string' ? o.checkInStyle.slice(0, 60) : undefined,
+    preferredLanguage: typeof o.preferredLanguage === 'string' ? o.preferredLanguage.slice(0, 40) : undefined,
+  };
+}
 
 const pushService = createPushNotificationService(FIREBASE_PROJECT_ID, FIREBASE_DATABASE_ID);
 pushService.mountRoutes(app, requireVerifiedFirebaseAuth, integrationLimiter);
@@ -340,131 +335,8 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
-    emailOtpConfigured: Boolean(process.env.RESEND_API_KEY),
     authVerificationEnabled: Boolean(FIREBASE_PROJECT_ID),
   });
-});
-
-app.get('/api/auth/otp/status', (_req, res) => {
-  res.json({
-    configured: Boolean(process.env.RESEND_API_KEY),
-    provider: process.env.RESEND_API_KEY ? 'resend' : null,
-  });
-});
-
-app.post('/api/auth/otp/send', otpSendLimiter, async (req, res) => {
-  pruneExpiredOtps();
-  const body = isRecord(req.body) ? req.body : {};
-  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-  if (!email || email.length > 254 || !EMAIL_RE.test(email)) {
-    res.status(400).json({ error: 'Please provide a valid email address.' });
-    return;
-  }
-
-  const resendKey = process.env.RESEND_API_KEY;
-  if (!resendKey) {
-    res.status(503).json({
-      configured: false,
-      error: '6-digit email OTP requires RESEND_API_KEY in Secrets. Use the Firebase verification link above in the meantime.',
-    });
-    return;
-  }
-
-  const existing = otpStore.get(email);
-  const now = Date.now();
-  if (existing && now - existing.lastSentAt < OTP_COOLDOWN_MS) {
-    const waitSec = Math.ceil((OTP_COOLDOWN_MS - (now - existing.lastSentAt)) / 1000);
-    res.status(429).json({ error: `Please wait ${waitSec}s before requesting another code.` });
-    return;
-  }
-
-  const code = String(crypto.randomInt(100000, 1000000));
-  const salt = crypto.randomBytes(16).toString('hex');
-  otpStore.set(email, {
-    salt,
-    hash: hashOtp(code, salt),
-    expiresAt: now + OTP_TTL_MS,
-    attempts: 0,
-    lastSentAt: now,
-  });
-
-  const fromEmail = process.env.OTP_FROM_EMAIL || 'The Book <no-reply@example.com>';
-  try {
-    const mailResp = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [email],
-        subject: 'Your verification code for The Book',
-        html: `<div style="font-family:Georgia,serif;background:#0d1016;padding:32px;color:#f5f2eb;border-radius:12px;">
-          <h2 style="margin:0 0 12px;font-weight:500;">Your verification code</h2>
-          <p style="font-family:sans-serif;font-size:14px;color:#d0ccc3;margin:0 0 20px;">Enter this 6-digit code in The Book. It expires in 10 minutes.</p>
-          <p style="font-family:monospace;font-size:32px;letter-spacing:8px;font-weight:600;background:#161b26;color:#f0e6d2;padding:16px 24px;border-radius:12px;border:1px solid #2b3242;display:inline-block;margin:0;">${code}</p>
-          <p style="font-family:sans-serif;font-size:12px;color:#9b9994;margin:24px 0 0;">If you did not request this code, you can safely ignore this email.</p>
-        </div>`,
-      }),
-    });
-
-    if (!mailResp.ok) {
-      otpStore.delete(email);
-      res.status(502).json({ error: 'Could not deliver the OTP email right now. Please try the verification link instead.' });
-      return;
-    }
-
-    res.json({ sent: true, expiresInSeconds: Math.floor(OTP_TTL_MS / 1000) });
-  } catch {
-    otpStore.delete(email);
-    res.status(502).json({ error: 'Email delivery service is temporarily unreachable.' });
-  }
-});
-
-app.post('/api/auth/otp/verify', otpVerifyLimiter, (req, res) => {
-  pruneExpiredOtps();
-  const body = isRecord(req.body) ? req.body : {};
-  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-  const code = typeof body.code === 'string' ? body.code.replace(/\s+/g, '') : '';
-
-  if (!email || !EMAIL_RE.test(email) || !/^\d{6}$/.test(code)) {
-    res.status(400).json({ error: 'Enter a valid email and 6-digit code.' });
-    return;
-  }
-
-  const record = otpStore.get(email);
-  if (!record || record.expiresAt < Date.now()) {
-    res.status(400).json({ error: 'No active code found for this email, or the code expired. Request a new one.' });
-    return;
-  }
-
-  if (record.attempts >= OTP_MAX_ATTEMPTS) {
-    otpStore.delete(email);
-    res.status(429).json({ error: 'Too many incorrect attempts. Please request a fresh code.' });
-    return;
-  }
-
-  const candidateHex = hashOtp(code, record.salt);
-  const expectedBuf = Buffer.from(record.hash, 'hex');
-  const candidateBuf = Buffer.from(candidateHex, 'hex');
-  const matches =
-    expectedBuf.length === candidateBuf.length &&
-    crypto.timingSafeEqual(expectedBuf, candidateBuf);
-
-  if (!matches) {
-    record.attempts += 1;
-    const remaining = OTP_MAX_ATTEMPTS - record.attempts;
-    res.status(400).json({
-      error: remaining > 0
-        ? `That code did not match (${remaining} attempt${remaining === 1 ? '' : 's'} left).`
-        : 'Too many incorrect attempts. Please request a fresh code.',
-    });
-    return;
-  }
-
-  otpStore.delete(email);
-  res.json({ verified: true });
 });
 
 app.post('/api/companion/chat', aiLimiter, requireVerifiedFirebaseAuth, async (req, res) => {
@@ -484,7 +356,7 @@ app.post('/api/companion/chat', aiLimiter, requireVerifiedFirebaseAuth, async (r
     }
 
     const companionName = typeof body.companionName === 'string' ? body.companionName : 'Milo';
-    const companionVibe = typeof body.companionVibe === 'string' ? body.companionVibe : 'gentle';
+    const onboardingCtx = parseOnboardingContext(body.onboarding);
     const rememberChats = body.rememberChats !== false;
     const history: ChatHistoryMessage[] =
       rememberChats && Array.isArray(body.history)
@@ -493,15 +365,20 @@ app.post('/api/companion/chat', aiLimiter, requireVerifiedFirebaseAuth, async (r
               (m): m is ChatHistoryMessage =>
                 isRecord(m) && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string',
             )
-            .slice(-8)
+            .slice(-6)
         : [];
+
+    const contextTasks = Array.isArray(body.tasks) ? (body.tasks as ContextTask[]) : [];
+    const validTaskIds = new Map<string, string>();
+    for (const t of contextTasks) {
+      if (!t.completed && t.id) validTaskIds.set(String(t.id), String(t.title || ''));
+    }
 
     const contextSummary = buildContextSummary({
       userName: typeof body.userName === 'string' ? body.userName.slice(0, 60) : undefined,
       today: typeof body.today === 'string' ? body.today.slice(0, 20) : undefined,
-      tasks: Array.isArray(body.tasks) ? (body.tasks as ContextTask[]) : [],
-      dailyIntention: typeof body.dailyIntention === 'string' ? body.dailyIntention.slice(0, 280) : undefined,
-      connectedContext: typeof body.connectedContext === 'string' ? body.connectedContext.slice(0, 1800) : undefined,
+      tasks: contextTasks,
+      connectedContext: typeof body.connectedContext === 'string' ? body.connectedContext.slice(0, 700) : undefined,
       sharedDiaryEntry: isRecord(body.sharedDiaryEntry) && typeof body.sharedDiaryEntry.body === 'string'
         ? {
             title: typeof body.sharedDiaryEntry.title === 'string' ? body.sharedDiaryEntry.title : undefined,
@@ -512,16 +389,18 @@ app.post('/api/companion/chat', aiLimiter, requireVerifiedFirebaseAuth, async (r
         : null,
     });
 
-    const systemInstruction = `${getPersonaInstruction(companionName, companionVibe)}
+    const systemInstruction = `${getPersonaInstruction(companionName, onboardingCtx)}
 
 Context:
 ${contextSummary}
 
-Connected Apps rules: If Spotify playlists/tracks are present and the user asks about focus or music, suggest one of their real playlists by name. If Strava activities are present, reference them warmly when planning. If Screen Time is present, offer gentle screen-free breaks without shaming or making health/medical claims. Never invent numbers that aren't in Context.
-Task rule: Tasks have NO descriptions—only title, priority (high=urgent, medium=standard, low=chill), category, and dueDate. If the user asks to create/plan/break down tasks, put them in "suggestedTasks" so they can tap confirm. Never claim you added them automatically. Respond in JSON.`;
+Task rules:
+- If the user asks to add/plan tasks, put them in "suggestedTasks" (user taps Add).
+- If the user says they finished a pending task listed above with [id], put {"taskId":"<exact id>","title":"<title>"} in "suggestedCompletions" (user taps Mark done). NEVER invent task IDs or claim you updated tasks automatically.
+Respond in JSON.`;
 
     const fullPrompt = history.length
-      ? `${history.map((h) => `${h.role === 'user' ? 'User' : companionName}: ${h.text.slice(0, 500)}`).join('\n')}\nUser: ${message}`
+      ? `${history.map((h) => `${h.role === 'user' ? 'User' : companionName}: ${h.text.slice(0, 300)}`).join('\n')}\nUser: ${message}`
       : message;
 
     const tStart = performance.now();
@@ -530,7 +409,7 @@ Task rule: Tasks have NO descriptions—only title, priority (high=urgent, mediu
       system_instruction: systemInstruction,
       input: fullPrompt,
       store: false,
-      generation_config: { thinking_level: 'minimal' },
+      generation_config: { thinking_level: 'minimal', max_output_tokens: 260 },
       response_format: {
         type: 'text',
         mime_type: 'application/json',
@@ -551,8 +430,19 @@ Task rule: Tasks have NO descriptions—only title, priority (high=urgent, mediu
                 required: ['title', 'priority', 'category'],
               },
             },
+            suggestedCompletions: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  taskId: { type: 'string' },
+                  title: { type: 'string' },
+                },
+                required: ['taskId', 'title'],
+              },
+            },
           },
-          required: ['reply', 'suggestedTasks'],
+          required: ['reply', 'suggestedTasks', 'suggestedCompletions'],
         },
       },
     });
@@ -570,15 +460,28 @@ Task rule: Tasks have NO descriptions—only title, priority (high=urgent, mediu
         priority?: 'low' | 'medium' | 'high';
         category?: string;
       }>;
+      suggestedCompletions?: Array<{ taskId?: string; title?: string }>;
     };
 
+    const suggestedCompletions = Array.isArray(parsed.suggestedCompletions)
+      ? parsed.suggestedCompletions
+          .filter((sc) => typeof sc?.taskId === 'string' && validTaskIds.has(sc.taskId))
+          .slice(0, 5)
+          .map((sc) => ({
+            taskId: String(sc.taskId),
+            title: validTaskIds.get(String(sc.taskId)) || String(sc.title || ''),
+          }))
+      : [];
+
     res.json({
-      reply: parsed.reply || 'Here with you—one clear step at a time.',
+      reply: parsed.reply || 'Here with you — one gentle step at a time.',
       suggestedTasks: Array.isArray(parsed.suggestedTasks) ? parsed.suggestedTasks.slice(0, 5) : [],
+      suggestedCompletions,
+      timing: { totalMs: durMs },
     });
   } catch (err) {
     console.error('[companion/chat error]', err instanceof Error ? err.message : String(err));
-    res.status(502).json({ error: 'Could not reach Milo right now. Please try again in a moment.' });
+    res.status(502).json({ error: 'Could not reach your companion right now. Please try again in a moment.' });
   }
 });
 
@@ -599,7 +502,7 @@ app.post('/api/companion/chat/stream', aiLimiter, requireVerifiedFirebaseAuth, a
   }
 
   const companionName = typeof body.companionName === 'string' ? body.companionName : 'Milo';
-  const companionVibe = typeof body.companionVibe === 'string' ? body.companionVibe : 'gentle';
+  const onboardingCtx = parseOnboardingContext(body.onboarding);
   const rememberChats = body.rememberChats !== false;
   const history: ChatHistoryMessage[] =
     rememberChats && Array.isArray(body.history)
@@ -608,15 +511,20 @@ app.post('/api/companion/chat/stream', aiLimiter, requireVerifiedFirebaseAuth, a
             (m): m is ChatHistoryMessage =>
               isRecord(m) && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string',
           )
-          .slice(-8)
+          .slice(-6)
       : [];
+
+  const contextTasks = Array.isArray(body.tasks) ? (body.tasks as ContextTask[]) : [];
+  const validTaskIds = new Map<string, string>();
+  for (const t of contextTasks) {
+    if (!t.completed && t.id) validTaskIds.set(String(t.id), String(t.title || ''));
+  }
 
   const contextSummary = buildContextSummary({
     userName: typeof body.userName === 'string' ? body.userName.slice(0, 60) : undefined,
     today: typeof body.today === 'string' ? body.today.slice(0, 20) : undefined,
-    tasks: Array.isArray(body.tasks) ? (body.tasks as ContextTask[]) : [],
-    dailyIntention: typeof body.dailyIntention === 'string' ? body.dailyIntention.slice(0, 280) : undefined,
-    connectedContext: typeof body.connectedContext === 'string' ? body.connectedContext.slice(0, 1800) : undefined,
+    tasks: contextTasks,
+    connectedContext: typeof body.connectedContext === 'string' ? body.connectedContext.slice(0, 700) : undefined,
     sharedDiaryEntry: isRecord(body.sharedDiaryEntry) && typeof body.sharedDiaryEntry.body === 'string'
       ? {
           title: typeof body.sharedDiaryEntry.title === 'string' ? body.sharedDiaryEntry.title : undefined,
@@ -628,16 +536,19 @@ app.post('/api/companion/chat/stream', aiLimiter, requireVerifiedFirebaseAuth, a
   });
 
   const TASKS_MARKER = '[[TASKS]]';
-  const systemInstruction = `${getPersonaInstruction(companionName, companionVibe)}
+  const DONE_MARKER = '[[DONE]]';
+  const systemInstruction = `${getPersonaInstruction(companionName, onboardingCtx)}
 
 Context:
 ${contextSummary}
 
-Connected Apps rules: If Spotify playlists/tracks are present and the user asks about focus or music, suggest one of their real playlists by name. If Strava activities are present, reference them warmly when planning. If Screen Time is present, offer gentle screen-free breaks without shaming or making health/medical claims. Never invent numbers that aren't in Context.
-Task rule: Write your natural reply as plain text first. ONLY if the user explicitly asks to create, plan, or break down tasks, append a final line starting with exactly ${TASKS_MARKER} followed by a compact JSON array of up to 5 tasks: [{"title":"...","priority":"low|medium|high","category":"Personal","dueDate":"YYYY-MM-DD"}]. Never claim you added them automatically.`;
+Output format: Write your short, warm reply (1–3 cozy lines) in plain text first.
+- ONLY if the user asks to add/plan tasks, append a line starting with ${TASKS_MARKER} followed by JSON array: [{"title":"...","priority":"low|medium|high","category":"Personal","dueDate":"YYYY-MM-DD"}].
+- ONLY if the user says they finished a pending task listed above with [id], append a line starting with ${DONE_MARKER} followed by JSON array: [{"taskId":"<exact id>","title":"<title>"}].
+Never invent task IDs or claim changes happened automatically.`;
 
   const fullPrompt = history.length
-    ? `${history.map((h) => `${h.role === 'user' ? 'User' : companionName}: ${h.text.slice(0, 500)}`).join('\n')}\nUser: ${message}`
+    ? `${history.map((h) => `${h.role === 'user' ? 'User' : companionName}: ${h.text.slice(0, 300)}`).join('\n')}\nUser: ${message}`
     : message;
 
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -659,8 +570,8 @@ Task rule: Write your natural reply as plain text first. ONLY if the user explic
   const tStart = performance.now();
   let ttftMs = -1;
   let buffer = '';
-  let inTasksSection = false;
-  let tasksRaw = '';
+  let inMeta = false;
+  let metaRaw = '';
 
   try {
     const stream = await ai.interactions.create({
@@ -669,7 +580,7 @@ Task rule: Write your natural reply as plain text first. ONLY if the user explic
       input: fullPrompt,
       store: false,
       stream: true,
-      generation_config: { thinking_level: 'minimal' },
+      generation_config: { thinking_level: 'minimal', max_output_tokens: 260 },
     });
 
     for await (const ev of stream) {
@@ -683,24 +594,27 @@ Task rule: Write your natural reply as plain text first. ONLY if the user explic
         if (!chunk) continue;
         if (ttftMs < 0) ttftMs = Math.round(performance.now() - tStart);
 
-        if (inTasksSection) {
-          tasksRaw += chunk;
+        if (inMeta) {
+          metaRaw += chunk;
           continue;
         }
 
         buffer += chunk;
-        const markerIdx = buffer.indexOf(TASKS_MARKER);
-        if (markerIdx !== -1) {
-          const prose = buffer.slice(0, markerIdx);
+        const tIdx = buffer.indexOf(TASKS_MARKER);
+        const dIdx = buffer.indexOf(DONE_MARKER);
+        const hitIdx =
+          tIdx !== -1 && dIdx !== -1 ? Math.min(tIdx, dIdx) : tIdx !== -1 ? tIdx : dIdx;
+        if (hitIdx !== -1) {
+          const prose = buffer.slice(0, hitIdx);
           if (prose) sendEvent({ type: 'delta', text: prose });
-          inTasksSection = true;
-          tasksRaw = buffer.slice(markerIdx + TASKS_MARKER.length);
+          inMeta = true;
+          metaRaw = buffer.slice(hitIdx);
           buffer = '';
           continue;
         }
 
-        // Hold back only enough tail chars to avoid leaking a partial "[[TASKS]]" marker
-        const holdLen = TASKS_MARKER.length - 1;
+        // Hold back only enough tail chars to avoid leaking a partial marker
+        const holdLen = Math.max(TASKS_MARKER.length, DONE_MARKER.length);
         if (buffer.length > holdLen) {
           const safeOut = buffer.slice(0, buffer.length - holdLen);
           buffer = buffer.slice(buffer.length - holdLen);
@@ -709,7 +623,7 @@ Task rule: Write your natural reply as plain text first. ONLY if the user explic
       }
     }
 
-    if (!closed && !inTasksSection && buffer) {
+    if (!closed && !inMeta && buffer) {
       sendEvent({ type: 'delta', text: buffer });
     }
 
@@ -719,42 +633,60 @@ Task rule: Write your natural reply as plain text first. ONLY if the user explic
       priority: 'low' | 'medium' | 'high';
       category: string;
     }> = [];
+    let suggestedCompletions: Array<{ taskId: string; title: string }> = [];
 
-    if (inTasksSection && tasksRaw.trim()) {
-      try {
-        const cleanJson = tasksRaw.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
-        const parsed = JSON.parse(cleanJson);
-        if (Array.isArray(parsed)) {
-          suggestedTasks = parsed
-            .slice(0, 5)
-            .map((st: unknown) => {
-              const r = isRecord(st) ? st : {};
-              const priority: 'low' | 'medium' | 'high' =
-                r.priority === 'high' || r.priority === 'low' ? r.priority : 'medium';
-              return {
-                title: String(r.title || '').trim().slice(0, 160),
-                dueDate: typeof r.dueDate === 'string' ? r.dueDate.slice(0, 20) : '',
-                priority,
-                category: String(r.category || 'Personal').trim().slice(0, 40) || 'Personal',
-              };
-            })
-            .filter((t) => Boolean(t.title));
+    if (inMeta && metaRaw.trim()) {
+      const parseMarkerArray = (marker: string): unknown[] => {
+        const start = metaRaw.indexOf(marker);
+        if (start === -1) return [];
+        let slice = metaRaw.slice(start + marker.length).trim();
+        const nextOther = marker === TASKS_MARKER ? slice.indexOf(DONE_MARKER) : slice.indexOf(TASKS_MARKER);
+        if (nextOther !== -1) slice = slice.slice(0, nextOther).trim();
+        slice = slice.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+        try {
+          const parsed = JSON.parse(slice);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {
+          return [];
         }
-      } catch {
-        // Malformed optional task block safely ignored
-      }
+      };
+
+      suggestedTasks = parseMarkerArray(TASKS_MARKER)
+        .slice(0, 5)
+        .map((st: unknown) => {
+          const r = isRecord(st) ? st : {};
+          const priority: 'low' | 'medium' | 'high' =
+            r.priority === 'high' || r.priority === 'low' ? r.priority : 'medium';
+          return {
+            title: String(r.title || '').trim().slice(0, 160),
+            dueDate: typeof r.dueDate === 'string' ? r.dueDate.slice(0, 20) : '',
+            priority,
+            category: String(r.category || 'Personal').trim().slice(0, 40) || 'Personal',
+          };
+        })
+        .filter((t) => Boolean(t.title));
+
+      suggestedCompletions = parseMarkerArray(DONE_MARKER)
+        .map((sc: unknown) => (isRecord(sc) ? sc : {}))
+        .filter((sc) => typeof sc.taskId === 'string' && validTaskIds.has(sc.taskId))
+        .slice(0, 5)
+        .map((sc) => ({
+          taskId: String(sc.taskId),
+          title: validTaskIds.get(String(sc.taskId)) || String(sc.title || ''),
+        }));
     }
 
     const totalMs = Math.round(performance.now() - tStart);
     sendEvent({
       type: 'tasks',
       suggestedTasks,
+      suggestedCompletions,
       timing: { ttftMs, totalMs },
     });
     sendEvent({ type: 'done' });
   } catch (err) {
     console.error('[companion/chat/stream error]', err instanceof Error ? err.message : String(err));
-    sendEvent({ type: 'error', error: 'Could not reach Milo right now. Please try again in a moment.' });
+    sendEvent({ type: 'error', error: 'Could not reach your companion right now. Please try again in a moment.' });
   } finally {
     if (!res.writableEnded) res.end();
   }
@@ -823,6 +755,192 @@ app.post(
   },
 );
 
+// True multimodal Voice Note endpoint — Gemini hears raw audio directly and replies
+app.post(
+  '/api/companion/voice',
+  aiLimiter,
+  requireVerifiedFirebaseAuth,
+  audioJsonParser,
+  async (req, res) => {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+      return;
+    }
+
+    try {
+      const body = isRecord(req.body) ? req.body : {};
+      const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
+      const rawMime = typeof body.mimeType === 'string' ? body.mimeType.split(';')[0].trim().toLowerCase() : '';
+      if (!audioBase64 || !ALLOWED_AUDIO_MIMES.has(rawMime)) {
+        res.status(400).json({ error: 'Unsupported or empty voice note.' });
+        return;
+      }
+
+      const decodedBytes = Math.floor((audioBase64.length * 3) / 4);
+      if (decodedBytes > 5 * 1024 * 1024) {
+        res.status(413).json({ error: 'Voice note exceeds 5 MB limit. Please record a shorter clip.' });
+        return;
+      }
+
+      const companionName = typeof body.companionName === 'string' ? body.companionName : 'Milo';
+      const onboardingCtx = parseOnboardingContext(body.onboarding);
+      const contextTasks = Array.isArray(body.tasks) ? (body.tasks as ContextTask[]) : [];
+      const validTaskIds = new Map<string, string>();
+      for (const t of contextTasks) {
+        if (!t.completed && t.id) validTaskIds.set(String(t.id), String(t.title || ''));
+      }
+
+      const contextSummary = buildContextSummary({
+        userName: typeof body.userName === 'string' ? body.userName.slice(0, 60) : undefined,
+        today: typeof body.today === 'string' ? body.today.slice(0, 20) : undefined,
+        tasks: contextTasks,
+        connectedContext: typeof body.connectedContext === 'string' ? body.connectedContext.slice(0, 500) : undefined,
+      });
+
+      const systemInstruction = `${getPersonaInstruction(companionName, onboardingCtx)}
+The user just sent you a voice note! Listen closely to their words and tone, then reply warmly in 1–3 cozy natural lines.
+Context:
+${contextSummary}
+Task rules:
+- If they ask to create tasks, add them to "suggestedTasks".
+- If they mention finishing a pending task listed above with [id], add {"taskId":"<exact id>","title":"<title>"} to "suggestedCompletions". Never invent task IDs.
+Respond in JSON.`;
+
+      const tStart = performance.now();
+      const interaction = await ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        system_instruction: systemInstruction,
+        input: [
+          { type: 'text', text: 'Listen to this voice note and respond warmly:' },
+          { type: 'audio', data: audioBase64, mime_type: rawMime },
+        ],
+        store: false,
+        generation_config: { thinking_level: 'minimal', max_output_tokens: 260 },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              reply: { type: 'string' },
+              suggestedTasks: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string' },
+                    dueDate: { type: 'string' },
+                    priority: { type: 'string', enum: ['low', 'medium', 'high'] },
+                    category: { type: 'string' },
+                  },
+                  required: ['title', 'priority', 'category'],
+                },
+              },
+              suggestedCompletions: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    taskId: { type: 'string' },
+                    title: { type: 'string' },
+                  },
+                  required: ['taskId', 'title'],
+                },
+              },
+            },
+            required: ['reply', 'suggestedTasks', 'suggestedCompletions'],
+          },
+        },
+      });
+      const durMs = Math.round(performance.now() - tStart);
+      res.setHeader('Server-Timing', `ai;dur=${durMs}`);
+
+      const raw = interaction.output_text?.trim();
+      if (!raw) throw new Error('Empty voice reply');
+
+      const parsed = JSON.parse(raw) as {
+        reply?: string;
+        suggestedTasks?: Array<{
+          title: string;
+          dueDate?: string;
+          priority?: 'low' | 'medium' | 'high';
+          category?: string;
+        }>;
+        suggestedCompletions?: Array<{ taskId?: string; title?: string }>;
+      };
+
+      const suggestedCompletions = Array.isArray(parsed.suggestedCompletions)
+        ? parsed.suggestedCompletions
+            .filter((sc) => typeof sc?.taskId === 'string' && validTaskIds.has(sc.taskId))
+            .slice(0, 5)
+            .map((sc) => ({
+              taskId: String(sc.taskId),
+              title: validTaskIds.get(String(sc.taskId)) || String(sc.title || ''),
+            }))
+        : [];
+
+      res.json({
+        reply: parsed.reply || 'I heard you — right here with you.',
+        suggestedTasks: Array.isArray(parsed.suggestedTasks) ? parsed.suggestedTasks.slice(0, 5) : [],
+        suggestedCompletions,
+        timing: { totalMs: durMs },
+      });
+    } catch (err) {
+      console.error('[companion/voice error]', err instanceof Error ? err.message : String(err));
+      res.status(502).json({ error: 'Could not listen to that voice note right now. Please try again.' });
+    }
+  },
+);
+
+// Fast Diary Speech-to-Text fallback for browsers without native SpeechRecognition
+app.post(
+  '/api/diary/transcribe',
+  aiLimiter,
+  requireVerifiedFirebaseAuth,
+  audioJsonParser,
+  async (req, res) => {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+      return;
+    }
+
+    try {
+      const body = isRecord(req.body) ? req.body : {};
+      const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
+      const rawMime = typeof body.mimeType === 'string' ? body.mimeType.split(';')[0].trim().toLowerCase() : '';
+      if (!audioBase64 || !ALLOWED_AUDIO_MIMES.has(rawMime)) {
+        res.status(400).json({ error: 'Unsupported or empty audio recording.' });
+        return;
+      }
+      const decodedBytes = Math.floor((audioBase64.length * 3) / 4);
+      if (decodedBytes > 5 * 1024 * 1024) {
+        res.status(413).json({ error: 'Audio clip exceeds 5 MB limit.' });
+        return;
+      }
+      const interaction = await ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        system_instruction:
+          'Transcribe the spoken diary note faithfully in its original language (English, Hindi, Hinglish, or whatever is spoken). Return ONLY the plain text transcript.',
+        input: [
+          { type: 'text', text: 'Transcribe this diary clip:' },
+          { type: 'audio', data: audioBase64, mime_type: rawMime },
+        ],
+        store: false,
+        generation_config: { thinking_level: 'minimal' },
+      });
+      const transcript = (interaction.output_text || '').trim();
+      if (!transcript) {
+        res.status(422).json({ error: 'Could not detect clear speech in that recording.' });
+        return;
+      }
+      res.json({ transcript });
+    } catch (err) {
+      console.error('[diary/transcribe error]', err instanceof Error ? err.message : String(err));
+      res.status(502).json({ error: 'Could not transcribe right now. Please try typing.' });
+    }
+  },
+);
+
 app.post('/api/companion/nudge', aiLimiter, requireVerifiedFirebaseAuth, async (req, res) => {
   if (!process.env.GEMINI_API_KEY) {
     res.status(503).json({ error: 'GEMINI_API_KEY is not configured.' });
@@ -832,24 +950,23 @@ app.post('/api/companion/nudge', aiLimiter, requireVerifiedFirebaseAuth, async (
   try {
     const body = isRecord(req.body) ? req.body : {};
     const companionName = typeof body.companionName === 'string' ? body.companionName : 'Milo';
-    const companionVibe = typeof body.companionVibe === 'string' ? body.companionVibe : 'gentle';
+    const onboardingCtx = parseOnboardingContext(body.onboarding);
     const contextSummary = buildContextSummary({
       userName: typeof body.userName === 'string' ? body.userName.slice(0, 60) : undefined,
       today: typeof body.today === 'string' ? body.today.slice(0, 20) : undefined,
       tasks: Array.isArray(body.tasks) ? (body.tasks as ContextTask[]) : [],
-      dailyIntention: typeof body.dailyIntention === 'string' ? body.dailyIntention.slice(0, 280) : undefined,
-      connectedContext: typeof body.connectedContext === 'string' ? body.connectedContext.slice(0, 1800) : undefined,
+      connectedContext: typeof body.connectedContext === 'string' ? body.connectedContext.slice(0, 500) : undefined,
     });
 
     const interaction = await ai.interactions.create({
       model: 'gemini-3.5-flash-lite',
-      system_instruction: `${getPersonaInstruction(companionName, companionVibe)} Write 1 short, supportive, subtly Gen Z check-in line (max 24 words) referencing the real tasks below. No hashtags, no surrounding quotes.`,
+      system_instruction: `${getPersonaInstruction(companionName, onboardingCtx)} Write 1 short, sweet, warm check-in line (max 20 words) referencing their real tasks if any. No hashtags, no quotes.`,
       input: contextSummary,
       store: false,
-      generation_config: { thinking_level: 'minimal' },
+      generation_config: { thinking_level: 'minimal', max_output_tokens: 60 },
     });
 
-    res.json({ note: interaction.output_text?.trim() || 'Locked in or taking it slow today? Either way we got this.' });
+    res.json({ note: interaction.output_text?.trim() || 'Take today one soft step at a time — I’m rooting for you.' });
   } catch (err) {
     console.error('[companion/nudge error]', err instanceof Error ? err.message : String(err));
     res.status(502).json({ error: 'Unable to refresh check-in note right now.' });

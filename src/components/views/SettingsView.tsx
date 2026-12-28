@@ -33,6 +33,7 @@ export function SettingsView({
   onDeleteReminder,
   connectedAppsController,
   focusConnectionsToken,
+  onReplayTutorial,
 }: {
   user: User | null;
   authError: string;
@@ -54,6 +55,7 @@ export function SettingsView({
   onDeleteReminder: (id: string) => void;
   connectedAppsController?: ConnectedAppsControllerProps;
   focusConnectionsToken?: number;
+  onReplayTutorial?: () => void;
 }) {
   const [nameDraft, setNameDraft] = useState(profile.displayName);
   const [nameSaved, setNameSaved] = useState(false);
@@ -570,6 +572,25 @@ export function SettingsView({
           </div>
         )}
       </ScrollReveal>
+
+      {/* Quick Tour Replay */}
+      {onReplayTutorial && (
+        <ScrollReveal delay={0.18} className="paper-card rounded-2xl p-6 sm:p-7 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-xl font-medium text-[var(--text-primary)]">Quick tour</h2>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Walk through TheBook&apos;s main features again anytime.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onReplayTutorial}
+            className="min-h-[42px] shrink-0 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-paper-soft)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-paper)]"
+          >
+            Replay tutorial
+          </button>
+        </ScrollReveal>
+      )}
     </div>
   );
 }

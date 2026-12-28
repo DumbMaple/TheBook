@@ -242,6 +242,34 @@
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes miloFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes miloBreathRing {
+  0%, 100% {
+    transform: scale(0.98);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.72;
+  }
+}
+
+.milo-float-btn {
+  animation: miloFloat 4.2s ease-in-out infinite;
+}
+
+.milo-breath-ring {
+  animation: miloBreathRing 3.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -249,7 +277,9 @@
   .animate-starry-drift,
   .animate-twinkle,
   .animate-doodle-float,
-  .animate-doodle-sway {
+  .animate-doodle-sway,
+  .milo-float-btn,
+  .milo-breath-ring {
     animation: none !important;
   }
 }

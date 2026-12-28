@@ -39,7 +39,13 @@ import { PAPER_EASE, PageShellTransition, ScrollProgressBar } from './components
 import { HomeView } from './components/views/HomeView';
 import { TasksView } from './components/views/TasksView';
 import { DiaryView } from './components/views/DiaryView';
-import { CompanionView } from './components/views/CompanionView';
+import { FloatingCompanion } from './components/FloatingCompanion';
+import {
+  AppTutorial,
+  CURRENT_TUTORIAL_VERSION,
+  readLocalTutorialVersion,
+  writeLocalTutorialVersion,
+} from './components/AppTutorial';
 import { CalendarView } from './components/views/CalendarView';
 import { ScreenTimeView } from './components/views/ScreenTimeView';
 import { SpotifyView } from './components/views/SpotifyView';
@@ -75,7 +81,6 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentTyp
   { id: 'home', label: 'Home', icon: Home },
   { id: 'tasks', label: 'My Tasks', icon: CheckSquare },
   { id: 'diary', label: 'My Diary', icon: BookOpen },
-  { id: 'companion', label: 'Milo', icon: MessageCircle },
   { id: 'calendar', label: 'Calendar', icon: CalendarDays },
   { id: 'screentime', label: 'Screen Time', icon: Clock },
   { id: 'insights', label: 'Insights', icon: BarChart3 },
@@ -109,6 +114,10 @@ function BookAppShell() {
   const [seenReleaseId, setSeenReleaseId] = useState<string>(() => readSeenReleaseId());
   const [calendarDaySheetOpen, setCalendarDaySheetOpen] = useState(false);
   const [spotifySettingsOpen, setSpotifySettingsOpen] = useState(false);
+  const [companionOpen, setCompanionOpen] = useState(false);
+  const [openDiaryEntryId, setOpenDiaryEntryId] = useState<string | null>(null);
+  const [tutorialDismissed, setTutorialDismissed] = useState(false);
+  const [tutorialForcedOpen, setTutorialForcedOpen] = useState(false);
   const [focusConnectionsToken, setFocusConnectionsToken] = useState(0);
 
   const syncOverlayFromHistory = useCallback((overlay: OverlayId | null) => {
@@ -214,11 +223,16 @@ function BookAppShell() {
 
   const handleShareEntry = (entry: DiaryEntry) => {
     setSharedDiaryEntry(entry);
-    navigateTo('companion');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setCompanionOpen(true);
   };
 
   const handleNavigate = (next: NavSection) => {
+    if (next === 'companion') {
+      setMoreOpen(false);
+      setNotifOpen(false);
+      setCompanionOpen(true);
+      return;
+    }
     setMoreOpen(false);
     setNotifOpen(false);
     navigateTo(next);
@@ -331,6 +345,7 @@ function BookAppShell() {
       <OnboardingScreen
         initialName={store.profile.displayName || store.user.displayName || ''}
         theme={store.profile.theme}
+        companionName={store.profile.companionName || 'Milo'}
         onToggleTheme={toggleTheme}
         onComplete={store.completeOnboarding}
         integrations={{
@@ -722,7 +737,9 @@ function BookAppShell() {
                   uid={store.user?.uid}
                   entries={store.diaryEntries}
                   memories={store.memories}
-                  companionName={store.profile.companionName}
+                  companionName={store.profile.companionName || 'Milo'}
+                  openEntryId={openDiaryEntryId}
+                  onClearOpenEntry={() => setOpenDiaryEntryId(null)}
                   onSaveEntry={(payload, editId) => void store.saveDiaryEntry(payload, editId)}
                   onDeleteEntry={(item) => openDeleteConfirm({ kind: 'diary', item })}
                   onShareEntryWithCompanion={handleShareEntry}
@@ -731,30 +748,19 @@ function BookAppShell() {
                 />
               )}
 
-              {section === 'companion' && (
-                <CompanionView
-                  profile={store.profile}
-                  tasks={store.tasks}
-                  messages={store.companionMessages}
-                  sharedDiaryEntry={sharedDiaryEntry}
-                  connectedContext={connected.miloConnectedContext}
-                  onClearSharedDiary={() => setSharedDiaryEntry(null)}
-                  onUpdateProfile={(patch) => void store.updateProfile(patch)}
-                  onAppendMessage={(msg) => void store.appendCompanionMessage(msg)}
-                  onUpdateSuggestedStatus={store.updateSuggestedTaskStatus}
-                  onClearHistory={() => openDeleteConfirm({ kind: 'chat' })}
-                  onConfirmAddTask={(payload: TaskFormPayload) => void store.saveTask(payload)}
-                />
-              )}
-
               {section === 'calendar' && (
                 <CalendarView
                   uid={store.user?.uid}
                   tasks={store.tasks}
+                  diaryEntries={store.diaryEntries}
                   onToggleTask={(id) => void store.toggleTask(id)}
                   onOpenNewTaskForDate={(dateIso) => openNewTask(dateIso)}
                   onEditTask={openEditTask}
                   onDeleteTask={(item) => openDeleteConfirm({ kind: 'task', item })}
+                  onOpenDiaryEntry={(entry) => {
+                    setOpenDiaryEntryId(entry.id);
+                    handleNavigate('diary');
+                  }}
                   mobileSheetOpen={calendarDaySheetOpen}
                   onOpenMobileSheet={() => {
                     setCalendarDaySheetOpen(true);
@@ -866,6 +872,7 @@ function BookAppShell() {
                     onOpenSection: (target) => handleNavigate(target),
                   }}
                   focusConnectionsToken={focusConnectionsToken}
+                  onReplayTutorial={() => setTutorialForcedOpen(true)}
                 />
               )}
             </PageShellTransition>
@@ -1178,6 +1185,44 @@ function BookAppShell() {
         onCancel={handleCancelDelete}
       />
       <OfflineIndicator />
+
+      {/* Global floating animated companion (hidden on Settings) */}
+      <FloatingCompanion
+        open={companionOpen}
+        hidden={section === 'settings'}
+        onOpen={() => setCompanionOpen(true)}
+        onClose={() => setCompanionOpen(false)}
+        profile={store.profile}
+        tasks={store.tasks}
+        messages={store.companionMessages}
+        sharedDiaryEntry={sharedDiaryEntry}
+        connectedContext={connected.miloConnectedContext}
+        onClearSharedDiary={() => setSharedDiaryEntry(null)}
+        onUpdateProfile={(patch) => void store.updateProfile(patch)}
+        onAppendMessage={(msg) => void store.appendCompanionMessage(msg)}
+        onUpdateSuggestedStatus={store.updateSuggestedTaskStatus}
+        onUpdateCompletionStatus={store.updateSuggestedCompletionStatus}
+        onClearHistory={() => openDeleteConfirm({ kind: 'chat' })}
+        onConfirmAddTask={(payload: TaskFormPayload) => void store.saveTask(payload)}
+        onMarkTaskDone={(taskId) => void store.toggleTask(taskId)}
+      />
+
+      {/* Versioned interactive tutorial — runs once for EVERY user (new, old, & owner) */}
+      <AppTutorial
+        open={
+          tutorialForcedOpen ||
+          (!tutorialDismissed &&
+            (store.profile.tutorialVersionSeen ?? 0) !== CURRENT_TUTORIAL_VERSION &&
+            readLocalTutorialVersion() !== CURRENT_TUTORIAL_VERSION)
+        }
+        companionName={store.profile.companionName || 'Milo'}
+        onComplete={() => {
+          setTutorialForcedOpen(false);
+          setTutorialDismissed(true);
+          writeLocalTutorialVersion(CURRENT_TUTORIAL_VERSION);
+          void store.updateProfile({ tutorialVersionSeen: CURRENT_TUTORIAL_VERSION });
+        }}
+      />
       </div>
     </div>
   );
