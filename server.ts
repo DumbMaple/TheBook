@@ -1017,6 +1017,7 @@ async function startServer() {
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
+    pushService.startDispatcher();
     console.log(`The Book server listening on http://localhost:${PORT}`);
   });
 }

@@ -45,6 +45,11 @@ import {
   validatePassword,
 } from '../lib/authCapabilities';
 import {
+  cancelTaskPush,
+  getTaskPushStatus,
+  scheduleTaskPush,
+} from '../lib/pushClient';
+import {
   createDefaultProfile,
   DEFAULT_CATEGORIES,
 } from '../data/seed';
@@ -295,6 +300,14 @@ export function useBookStore() {
               checkInStyle: typeof d.checkInStyle === 'string' ? d.checkInStyle : undefined,
               preferredLanguage: typeof d.preferredLanguage === 'string' ? d.preferredLanguage : undefined,
               tutorialVersionSeen: typeof d.tutorialVersionSeen === 'number' ? d.tutorialVersionSeen : 0,
+              tourSeenPages:
+                d.tourSeenPages && typeof d.tourSeenPages === 'object' && !Array.isArray(d.tourSeenPages)
+                  ? Object.fromEntries(
+                      Object.entries(d.tourSeenPages as Record<string, unknown>)
+                        .filter(([, v]) => typeof v === 'number' && Number.isFinite(v))
+                        .map(([k, v]) => [k, Number(v)]),
+                    )
+                  : {},
             });
             setProfileLoaded(true);
           } else {
@@ -806,6 +819,11 @@ export function useBookStore() {
       try {
         await updateDoc(doc(db, 'users', uid, 'profile', 'main'), cleanPatch);
       } catch (err) {
+        // Non-fatal if rules haven't been republished yet for newly added optional tourSeenPages field
+        if ('tourSeenPages' in patch && Object.keys(patch).length === 1) {
+          console.warn('[Firestore tourSeenPages sync deferred]', err instanceof Error ? err.message : String(err));
+          return;
+        }
         handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/profile/main`);
       }
     },
@@ -827,6 +845,16 @@ export function useBookStore() {
           });
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/tasks/${editId}`);
+        }
+        if (payload.dueDate && payload.dueTime) {
+          void scheduleTaskPush({
+            taskId: editId,
+            title: payload.title,
+            dueDate: payload.dueDate,
+            dueTime: payload.dueTime,
+          });
+        } else {
+          void cancelTaskPush(editId);
         }
         return;
       }
@@ -852,6 +880,14 @@ export function useBookStore() {
         });
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `users/${uid}/tasks/${id}`);
+      }
+      if (payload.dueDate && payload.dueTime) {
+        void scheduleTaskPush({
+          taskId: id,
+          title: payload.title,
+          dueDate: payload.dueDate,
+          dueTime: payload.dueTime,
+        });
       }
     },
     [uid, isVerifiedSession],
@@ -881,6 +917,17 @@ export function useBookStore() {
         handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/tasks/${taskId}`);
       }
 
+      if (nextCompleted) {
+        void cancelTaskPush(taskId);
+      } else if (target.dueDate && target.dueTime) {
+        void scheduleTaskPush({
+          taskId,
+          title: target.title,
+          dueDate: target.dueDate,
+          dueTime: target.dueTime,
+        });
+      }
+
       if (nextCompleted && target.recurring !== 'none' && target.dueDate) {
         const delta = target.recurring === 'daily' ? 1 : target.recurring === 'weekly' ? 7 : 30;
         const nextDue = addDaysISO(target.dueDate, delta);
@@ -902,6 +949,7 @@ export function useBookStore() {
     async (taskId: string) => {
       if (!uid || !isVerifiedSession) return;
       setTasks((prev) => prev.filter((t) => t.id !== taskId));
+      void cancelTaskPush(taskId);
       try {
         await deleteDoc(doc(db, 'users', uid, 'tasks', taskId));
       } catch (err) {
@@ -1218,6 +1266,12 @@ export function useBookStore() {
     }
   }, []);
 
+  const refreshNotificationPermission = useCallback(() => {
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      setNotificationPermission(Notification.permission);
+    }
+  }, []);
+
   const requestNotificationPermission = useCallback(async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     const perm = await Notification.requestPermission();
@@ -1254,30 +1308,49 @@ export function useBookStore() {
       : { ok: false, message: 'Could not display the notification in this browser context.' };
   }, [showSystemNotification]);
 
+  // Track whether real Web Push is active for tasks; keep local tab-open timer strictly as fallback
+  const [webPushActive, setWebPushActive] = useState(false);
   useEffect(() => {
-    if (!profile.remindersEnabled || notificationPermission !== 'granted') return;
+    if (!uid || !isVerifiedSession) {
+      setWebPushActive(false);
+      return;
+    }
+    let cancelled = false;
+    void getTaskPushStatus()
+      .then((s) => {
+        if (!cancelled) setWebPushActive(s.configured && s.subscribedOnThisDevice);
+      })
+      .catch(() => {
+        if (!cancelled) setWebPushActive(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [uid, isVerifiedSession, notificationPermission]);
+
+  useEffect(() => {
+    if (webPushActive || notificationPermission !== 'granted') return;
     const check = () => {
       const now = new Date();
       const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
       const today = todayISO(now);
-      reminders.forEach((rem) => {
-        if (!rem.enabled) return;
-        const key = `${rem.id}-${today}-${hhmm}`;
+      tasks.forEach((task) => {
+        if (task.completed || !task.dueDate || !task.dueTime) return;
+        if (task.dueDate !== today || task.dueTime !== hhmm) return;
+        const key = `task-${task.id}-${today}-${hhmm}`;
         if (lastFiredRef.current.has(key)) return;
-        if (rem.time === hhmm) {
-          lastFiredRef.current.add(key);
-          void showSystemNotification(
-            `The Book · ${rem.title}`,
-            'Time for your scheduled check-in. Tap to open your sanctuary.',
-            `the-book-rem-${rem.id}`,
-          );
-        }
+        lastFiredRef.current.add(key);
+        void showSystemNotification(
+          task.title,
+          `Due at ${task.dueTime} · Tap to open Tasks`,
+          `thebook-task-${task.id}`,
+        );
       });
     };
     const timer = window.setInterval(check, 25000);
     check();
     return () => window.clearInterval(timer);
-  }, [profile.remindersEnabled, notificationPermission, reminders, showSystemNotification]);
+  }, [webPushActive, notificationPermission, tasks, showSystemNotification]);
 
   const notifications = useMemo<InAppNotification[]>(() => {
     const today = todayISO();
@@ -1381,6 +1454,7 @@ export function useBookStore() {
     addReminder,
     toggleReminder,
     deleteReminder,
+    refreshNotificationPermission,
     requestNotificationPermission,
     sendTestNotification,
     markAllNotificationsRead,

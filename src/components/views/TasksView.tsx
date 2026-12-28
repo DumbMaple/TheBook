@@ -125,6 +125,7 @@ export function TasksView({
           {activeTab !== 'habits' && (
             <button
               type="button"
+              data-tour="tasks-new"
               onClick={onOpenNewTask}
               className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[var(--accent-olive)] px-5 py-2.5 text-sm font-medium text-white dark:text-[#090909] transition-transform hover:-translate-y-0.5 whitespace-nowrap shrink-0"
             >
@@ -137,6 +138,7 @@ export function TasksView({
 
       {/* Tabs */}
       <div
+        data-tour="tasks-tabs"
         role="tablist"
         aria-label="Task views"
         className="flex flex-wrap items-center gap-1 border-b border-[var(--border-hairline)] pb-1"
@@ -270,7 +272,7 @@ export function TasksView({
       ) : (
         <div className="space-y-6">
           {/* Filters */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+          <div data-tour="tasks-filters" className="grid grid-cols-1 gap-3 md:grid-cols-12">
             <div className="relative md:col-span-5">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
               <input

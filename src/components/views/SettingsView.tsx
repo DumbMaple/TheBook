@@ -1,11 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { Bell, CheckCircle2, ChevronDown, ChevronUp, Fingerprint, KeyRound, Link2, LogIn, LogOut, Mail, Moon, Plus, Sun, Trash2 } from 'lucide-react';
-import type { ReminderItem, UserProfile } from '../../types';
+import { Bell, CheckCircle2, ChevronDown, ChevronUp, Fingerprint, KeyRound, Link2, Loader2, LogIn, LogOut, Mail, Moon, Sun } from 'lucide-react';
+import type { UserProfile } from '../../types';
 import { isPasskeySupported } from '../../lib/authCapabilities';
+import {
+  getTaskPushStatus,
+  isIOSInstallRequired,
+  isPushSupported,
+  sendTaskTestPush,
+  subscribeTaskPush,
+  unsubscribeTaskPush,
+} from '../../lib/pushClient';
 import { ScrollReveal } from '../MotionPrimitives';
-import { ScrollTimePicker, format12HourLabel } from '../ScrollTimePicker';
-import { PWAInstallButton } from '../PWAInstallButton';
 import { OwnerPushSettings } from '../OwnerPushSettings';
 import {
   ConnectionsSettingsSection,
@@ -18,7 +24,6 @@ export function SettingsView({
   authNotice,
   authLoading,
   profile,
-  reminders,
   notificationPermission,
   onSignIn,
   onLinkGoogle,
@@ -26,11 +31,7 @@ export function SettingsView({
   onSendPasswordReset,
   onSignOut,
   onUpdateProfile,
-  onRequestNotificationPermission,
-  onSendTestNotification,
-  onAddReminder,
-  onToggleReminder,
-  onDeleteReminder,
+  onRefreshNotificationPermission,
   connectedAppsController,
   focusConnectionsToken,
   onReplayTutorial,
@@ -40,7 +41,6 @@ export function SettingsView({
   authNotice?: string;
   authLoading?: boolean;
   profile: UserProfile;
-  reminders: ReminderItem[];
   notificationPermission: NotificationPermission;
   onSignIn: () => void;
   onLinkGoogle?: () => Promise<boolean>;
@@ -48,24 +48,20 @@ export function SettingsView({
   onSendPasswordReset?: (email: string) => Promise<boolean>;
   onSignOut: () => void;
   onUpdateProfile: (patch: Partial<UserProfile>) => void;
-  onRequestNotificationPermission: () => void;
-  onSendTestNotification?: () => Promise<{ ok: boolean; message: string }>;
-  onAddReminder: (title: string, time: string, recurring: ReminderItem['recurring'], date?: string) => void;
-  onToggleReminder: (id: string) => void;
-  onDeleteReminder: (id: string) => void;
+  onRefreshNotificationPermission?: () => void;
   connectedAppsController?: ConnectedAppsControllerProps;
   focusConnectionsToken?: number;
   onReplayTutorial?: () => void;
 }) {
   const [nameDraft, setNameDraft] = useState(profile.displayName);
   const [nameSaved, setNameSaved] = useState(false);
-  const [remTitle, setRemTitle] = useState('');
-  const [remTime, setRemTime] = useState('09:00');
-  const [remRecurring, setRemRecurring] = useState<ReminderItem['recurring']>('daily');
   const [newCategory, setNewCategory] = useState('');
   const [linkPw, setLinkPw] = useState('');
   const [showLinkPw, setShowLinkPw] = useState(false);
-  const [testNotifMsg, setTestNotifMsg] = useState('');
+  const [taskPushSubscribed, setTaskPushSubscribed] = useState(false);
+  const [taskPushConfigured, setTaskPushConfigured] = useState(false);
+  const [taskPushBusy, setTaskPushBusy] = useState(false);
+  const [taskPushMsg, setTaskPushMsg] = useState('');
   const [contactOpen, setContactOpen] = useState(false);
   const [contactCategory, setContactCategory] = useState<
     'General Support' | 'Report a Problem' | 'Feature Suggestion' | 'Other'
@@ -75,6 +71,21 @@ export function SettingsView({
   const hasGoogle = providers.has('google.com');
   const hasPassword = providers.has('password');
   const passkeyReady = isPasskeySupported();
+  const iosNeedsInstall = isIOSInstallRequired();
+  const pushSupported = isPushSupported();
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    let active = true;
+    void getTaskPushStatus().then((status) => {
+      if (!active) return;
+      setTaskPushConfigured(status.configured);
+      setTaskPushSubscribed(status.subscribedOnThisDevice);
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.uid]);
 
   useEffect(() => {
     if (!focusConnectionsToken) return;
@@ -96,12 +107,38 @@ export function SettingsView({
     window.setTimeout(() => setNameSaved(false), 2000);
   };
 
-  const handleAddRem = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!remTitle.trim()) return;
-    onAddReminder(remTitle.trim(), remTime, remRecurring);
-    setRemTitle('');
+  const handleToggleTaskAlerts = async () => {
+    setTaskPushBusy(true);
+    setTaskPushMsg('');
+    try {
+      if (taskPushSubscribed) {
+        const res = await unsubscribeTaskPush();
+        setTaskPushSubscribed(false);
+        setTaskPushMsg(res.message);
+      } else {
+        const res = await subscribeTaskPush();
+        onRefreshNotificationPermission?.();
+        if (res.ok) {
+          setTaskPushSubscribed(true);
+        }
+        setTaskPushMsg(res.message);
+      }
+    } finally {
+      setTaskPushBusy(false);
+    }
   };
+
+  const taskAlertsStatusText = iosNeedsInstall
+    ? 'Install app required on iOS'
+    : !pushSupported
+      ? 'Not supported in this browser'
+      : notificationPermission === 'denied'
+        ? 'Blocked in browser settings'
+        : taskPushSubscribed && notificationPermission === 'granted'
+          ? 'Active'
+          : !taskPushConfigured && notificationPermission === 'granted'
+            ? 'Active while app is open'
+            : 'Tap to enable';
 
   const handleAddCategory = (e: React.FormEvent) => {
     e.preventDefault();
@@ -269,7 +306,7 @@ export function SettingsView({
 
       {/* Appearance */}
       <ScrollReveal delay={0.04} className="paper-card rounded-2xl p-6 sm:p-7">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div data-tour="settings-appearance" className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-2xl font-medium text-[var(--text-primary)]">Appearance</h2>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
@@ -336,115 +373,63 @@ export function SettingsView({
         </form>
       </ScrollReveal>
 
-      {/* Notifications */}
-      <ScrollReveal delay={0.1} className="paper-card rounded-2xl p-6 sm:p-7 space-y-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h2 className="text-2xl font-medium text-[var(--text-primary)]">Notifications</h2>
-            <p className="mt-1 text-xs text-[var(--text-muted)] max-w-md">
-              Delivered to your notification bar. Add to Home Screen for best reliability.
-            </p>
+      {/* Minimal 1-row Task Alerts toggle (outside-app Web Push triggered automatically by tasks) */}
+      <ScrollReveal delay={0.1} className="paper-card rounded-2xl p-5 sm:p-6 space-y-4">
+        <div data-tour="settings-task-alerts" className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]">
+              <Bell className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-base font-medium text-[var(--text-primary)] leading-tight">Task alerts</h2>
+              <p className="mt-0.5 text-xs text-[var(--text-muted)] truncate">{taskAlertsStatusText}</p>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <PWAInstallButton compact />
-            <button
-              type="button"
-              onClick={onRequestNotificationPermission}
-              className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)] whitespace-nowrap shrink-0"
-            >
-              <Bell className="h-3.5 w-3.5" />
-              {notificationPermission === 'granted'
-                ? 'Alerts enabled'
-                : notificationPermission === 'denied'
-                  ? 'Blocked in browser'
-                  : 'Enable alerts'}
-            </button>
-            {onSendTestNotification && (
+
+          <div className="flex items-center gap-2 shrink-0">
+            {taskPushSubscribed && (
               <button
                 type="button"
+                disabled={taskPushBusy}
                 onClick={async () => {
-                  const res = await onSendTestNotification();
-                  setTestNotifMsg(res.message);
+                  setTaskPushBusy(true);
+                  const res = await sendTaskTestPush();
+                  setTaskPushMsg(res.message);
+                  setTaskPushBusy(false);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-olive-soft)] px-3.5 py-2 text-xs font-medium text-[var(--accent-sage)] hover:opacity-90 whitespace-nowrap shrink-0"
+                className="min-h-[34px] rounded-lg px-2.5 text-xs font-medium text-[var(--accent-sage)] hover:bg-[var(--accent-olive-soft)] disabled:opacity-50"
               >
-                Send test alert
+                Test
               </button>
             )}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={taskPushSubscribed}
+              aria-label="Toggle outside-app task alerts"
+              disabled={taskPushBusy || iosNeedsInstall || !pushSupported || notificationPermission === 'denied'}
+              onClick={() => void handleToggleTaskAlerts()}
+              className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors disabled:opacity-50 ${
+                taskPushSubscribed
+                  ? 'border-[var(--accent-sage)] bg-[var(--accent-olive)]'
+                  : 'border-[var(--border-strong)] bg-[var(--bg-paper-soft)]'
+              }`}
+            >
+              {taskPushBusy ? (
+                <Loader2 className="mx-auto h-3.5 w-3.5 animate-spin text-[var(--accent-sage)]" />
+              ) : (
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full shadow-xs transition-transform ${
+                    taskPushSubscribed
+                      ? 'translate-x-6 bg-white dark:bg-[#090909]'
+                      : 'translate-x-1 bg-[var(--text-muted)]'
+                  }`}
+                />
+              )}
+            </button>
           </div>
         </div>
-        {testNotifMsg && <p className="text-xs text-[var(--accent-sage)]">{testNotifMsg}</p>}
-
-        <form onSubmit={handleAddRem} className="grid grid-cols-1 gap-3 sm:grid-cols-12 items-center">
-          <input
-            type="text"
-            value={remTitle}
-            onChange={(e) => setRemTitle(e.target.value)}
-            placeholder="e.g., Evening diary check-in"
-            aria-label="New reminder title"
-            className="sm:col-span-5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-olive)] focus:outline-none"
-          />
-          <ScrollTimePicker
-            value={remTime}
-            onChange={setRemTime}
-            ariaLabel="Reminder time"
-            className="sm:col-span-3"
-          />
-          <select
-            value={remRecurring}
-            onChange={(e) => setRemRecurring(e.target.value as ReminderItem['recurring'])}
-            aria-label="Reminder schedule"
-            className="sm:col-span-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--accent-olive)] focus:outline-none"
-          >
-            <option value="daily">Daily</option>
-            <option value="weekdays">Weekdays</option>
-            <option value="weekly">Weekly</option>
-            <option value="none">Once</option>
-          </select>
-          <button
-            type="submit"
-            className="sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-xl bg-[var(--accent-olive)] px-4 py-2.5 text-sm font-medium text-white dark:text-[#090909] hover:opacity-90 whitespace-nowrap"
-          >
-            <Plus className="h-4 w-4" /> Add
-          </button>
-        </form>
-
-        <div className="divide-y divide-[var(--border-hairline)]">
-          {reminders.map((rem) => (
-            <div key={rem.id} className="flex items-center justify-between gap-4 py-3">
-              <div className="min-w-0">
-                <p className={`text-sm font-medium ${rem.enabled ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)] line-through'}`}>
-                  {rem.title}
-                </p>
-                <p className="text-xs text-[var(--text-muted)] tabular-nums">
-                  {format12HourLabel(rem.time)} · {rem.recurring}
-                </p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onToggleReminder(rem.id)}
-                  className={`rounded-lg border px-3 py-1 text-xs font-medium transition-colors ${
-                    rem.enabled
-                      ? 'border-[var(--accent-sage)] bg-[var(--accent-olive-soft)] text-[var(--accent-sage)]'
-                      : 'border-[var(--border-hairline)] text-[var(--text-muted)]'
-                  }`}
-                >
-                  {rem.enabled ? 'On' : 'Paused'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDeleteReminder(rem.id)}
-                  aria-label={`Delete reminder "${rem.title}"`}
-                  className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-red-500/12 hover:text-[#8f2d23] dark:hover:text-[#f4b9b0]"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-
+        {taskPushMsg && <p className="text-xs text-[var(--accent-sage)]">{taskPushMsg}</p>}
         <OwnerPushSettings uid={user?.uid} />
       </ScrollReveal>
 
@@ -579,15 +564,16 @@ export function SettingsView({
           <div>
             <h2 className="text-xl font-medium text-[var(--text-primary)]">Quick tour</h2>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Walk through TheBook&apos;s main features again anytime.
+              Show the on-page arrow guides on every section again.
             </p>
           </div>
           <button
             type="button"
+            data-tour="settings-replay-tour"
             onClick={onReplayTutorial}
             className="min-h-[42px] shrink-0 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-paper-soft)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-paper)]"
           >
-            Replay tutorial
+            Replay tutorials
           </button>
         </ScrollReveal>
       )}

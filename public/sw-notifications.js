@@ -1,13 +1,14 @@
 /* Service Worker notification handlers for The Book */
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
-  var targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  var targetPath = (event.notification.data && event.notification.data.url) || '/';
+  var targetUrl = new URL(targetPath, self.location.origin).href;
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
       for (var i = 0; i < clientList.length; i++) {
         var client = clientList[i];
         if ('focus' in client) {
-          if ('navigate' in client && targetUrl && targetUrl !== '/') {
+          if ('navigate' in client && targetPath) {
             return client.navigate(targetUrl).then(function (navigated) {
               return (navigated || client).focus();
             }).catch(function () {

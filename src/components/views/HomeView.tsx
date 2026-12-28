@@ -182,6 +182,7 @@ export function HomeView({
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
+                data-tour="home-add-task"
                 onClick={onOpenNewTask}
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[var(--accent-olive)] px-5 py-2.5 text-sm font-medium text-white dark:text-[#090909] transition-transform hover:-translate-y-0.5 whitespace-nowrap"
               >
@@ -200,7 +201,7 @@ export function HomeView({
           </div>
 
           {/* Right hero card: Daily notes (aligned flush to row height) */}
-          <div className="lg:col-span-5 min-w-0 flex">
+          <div data-tour="home-quotes" className="lg:col-span-5 min-w-0 flex">
             <div className="w-full">
               <QuoteSlideshow />
             </div>
@@ -230,7 +231,7 @@ export function HomeView({
             </div>
 
             {/* Quick-add stacked cleanly on mobile (input row 1, priority dots + Add row 2) */}
-            <form onSubmit={handleQuickAdd} className="mt-4 sm:mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <form data-tour="home-quick-add" onSubmit={handleQuickAdd} className="mt-4 sm:mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
               <input
                 type="text"
                 aria-label="Quick add a task for today"

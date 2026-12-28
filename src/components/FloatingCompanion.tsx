@@ -435,6 +435,7 @@ export function FloatingCompanion({
       {!open && (
         <button
           type="button"
+          data-tour="home-companion"
           onClick={onOpen}
           aria-label={`Open ${companionName} chat`}
           className="milo-float-btn fixed right-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:right-6 md:bottom-6 z-40 group flex h-14 w-14 items-center justify-center rounded-full border border-[var(--accent-sage)]/55 bg-[var(--bg-paper-solid)] shadow-xl transition-transform hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-sage)]"

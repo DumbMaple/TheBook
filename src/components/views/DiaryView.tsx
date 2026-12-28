@@ -474,6 +474,7 @@ export function DiaryView({
       </ScrollReveal>
 
       <div
+        data-tour="diary-tabs"
         role="tablist"
         aria-label="Diary views"
         className="flex items-center gap-1 border-b border-[var(--border-hairline)] pb-1"
@@ -545,7 +546,7 @@ export function DiaryView({
 
               <div>
                 <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-muted)]">Mood</p>
-                <div className="mt-2 flex flex-wrap gap-2">
+                <div data-tour="diary-mood" className="mt-2 flex flex-wrap gap-2">
                   {MOOD_LIST.map((m) => {
                     const active = mood === m.name || getMoodMeta(mood).name === m.name;
                     return (
@@ -587,6 +588,7 @@ export function DiaryView({
                   </span>
                   <button
                     type="button"
+                    data-tour="diary-dictate"
                     onClick={toggleDictation}
                     disabled={transcribingFallback}
                     aria-pressed={listening}

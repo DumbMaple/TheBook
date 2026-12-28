@@ -246,11 +246,17 @@ export function CloudDoodle({ className = 'w-9 h-6' }: { className?: string }) {
   );
 }
 
-export function HeartDoodle({ className = 'w-5 h-5' }: { className?: string }) {
+export function HeartDoodle({
+  className = 'w-5 h-5',
+  filled = false,
+}: {
+  className?: string;
+  filled?: boolean;
+}) {
   return (
     <svg
       viewBox="0 0 24 24"
-      fill="none"
+      fill={filled ? 'currentColor' : 'none'}
       stroke="currentColor"
       strokeWidth="1.6"
       strokeLinecap="round"

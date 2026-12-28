@@ -555,6 +555,7 @@ export function CalendarView({
           <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
             {/* Compact Monthly | Weekly | Yearly switcher */}
             <div
+              data-tour="calendar-modes"
               role="tablist"
               aria-label="Calendar view mode"
               className="inline-flex rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper)] p-1"
@@ -607,6 +608,7 @@ export function CalendarView({
               {/* Upper-right Calendar Settings Icon */}
               <button
                 type="button"
+                data-tour="calendar-settings"
                 onClick={() => setSettingsOpen((o) => !o)}
                 aria-label="Calendar display settings"
                 aria-expanded={settingsOpen}
@@ -892,7 +894,7 @@ export function CalendarView({
 
       {/* Detached Separate NOTES Card below the Calendar */}
       {viewMode !== 'year' && (
-        <section className="paper-card rounded-3xl p-5 sm:p-6 space-y-3">
+        <section data-tour="calendar-notes" className="paper-card rounded-3xl p-5 sm:p-6 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor={`calendar-notes-${monthKey}`}

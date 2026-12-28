@@ -133,7 +133,7 @@ export function OwnerPushSettings({ uid }: { uid?: string }) {
       const saveResp = await fetch('/api/push/subscribe', {
         method: 'POST',
         headers,
-        body: JSON.stringify({ subscription: sub.toJSON() }),
+        body: JSON.stringify({ subscription: sub.toJSON(), scope: 'owner' }),
       });
       const saveData = (await saveResp.json()) as { deviceCount?: number; error?: string };
       if (!saveResp.ok) {
@@ -166,7 +166,7 @@ export function OwnerPushSettings({ uid }: { uid?: string }) {
         const delResp = await fetch('/api/push/subscribe', {
           method: 'DELETE',
           headers,
-          body: JSON.stringify({ endpoint }),
+          body: JSON.stringify({ endpoint, scope: 'owner' }),
         });
         const delData = (await delResp.json().catch(() => ({}))) as { deviceCount?: number };
         setDeviceCount(Number(delData.deviceCount) || 0);
@@ -186,7 +186,11 @@ export function OwnerPushSettings({ uid }: { uid?: string }) {
     setNotice('');
     try {
       const headers = await getAuthHeaders();
-      const resp = await fetch('/api/push/test', { method: 'POST', headers });
+      const resp = await fetch('/api/push/test', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ scope: 'owner' }),
+      });
       const data = (await resp.json()) as {
         notified?: boolean;
         sentCount?: number;

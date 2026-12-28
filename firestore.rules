@@ -44,7 +44,8 @@ service cloud.firestore {
         && isValidOptionalString(data, 'routinePreference', 80)
         && isValidOptionalString(data, 'checkInStyle', 60)
         && isValidOptionalString(data, 'preferredLanguage', 40)
-        && (!('tutorialVersionSeen' in data) || (data.tutorialVersionSeen is number && data.tutorialVersionSeen >= 0 && data.tutorialVersionSeen <= 1000));
+        && (!('tutorialVersionSeen' in data) || (data.tutorialVersionSeen is number && data.tutorialVersionSeen >= 0 && data.tutorialVersionSeen <= 1000))
+        && (!('tourSeenPages' in data) || (data.tourSeenPages is map && data.tourSeenPages.size() <= 20));
     }
 
     function isValidTask(data, userId) {
@@ -122,7 +123,7 @@ service cloud.firestore {
       allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
       allow create: if isVerified() && isOwner(userId) && isValidId(docId)
         && incoming().keys().hasAll(['ownerId', 'displayName', 'theme', 'companionName', 'companionVibe', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['ownerId', 'displayName', 'theme', 'companionName', 'companionVibe', 'miloAvatar', 'rememberChats', 'storeChatHistory', 'dailyIntention', 'dailyIntentionDate', 'remindersEnabled', 'morningCheckInTime', 'eveningCheckInTime', 'customCategories', 'onboardingCompleted', 'experienceLevel', 'primaryPurpose', 'primaryPurposes', 'routinePreference', 'checkInStyle', 'preferredLanguage', 'tutorialVersionSeen', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'displayName', 'theme', 'companionName', 'companionVibe', 'miloAvatar', 'rememberChats', 'storeChatHistory', 'dailyIntention', 'dailyIntentionDate', 'remindersEnabled', 'morningCheckInTime', 'eveningCheckInTime', 'customCategories', 'onboardingCompleted', 'experienceLevel', 'primaryPurpose', 'primaryPurposes', 'routinePreference', 'checkInStyle', 'preferredLanguage', 'tutorialVersionSeen', 'tourSeenPages', 'createdAt', 'updatedAt'])
         && isValidProfile(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -131,7 +132,7 @@ service cloud.firestore {
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'theme', 'companionName', 'companionVibe', 'miloAvatar', 'rememberChats', 'storeChatHistory', 'dailyIntention', 'dailyIntentionDate', 'remindersEnabled', 'morningCheckInTime', 'eveningCheckInTime', 'customCategories', 'onboardingCompleted', 'experienceLevel', 'primaryPurpose', 'primaryPurposes', 'routinePreference', 'checkInStyle', 'preferredLanguage', 'tutorialVersionSeen', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'theme', 'companionName', 'companionVibe', 'miloAvatar', 'rememberChats', 'storeChatHistory', 'dailyIntention', 'dailyIntentionDate', 'remindersEnabled', 'morningCheckInTime', 'eveningCheckInTime', 'customCategories', 'onboardingCompleted', 'experienceLevel', 'primaryPurpose', 'primaryPurposes', 'routinePreference', 'checkInStyle', 'preferredLanguage', 'tutorialVersionSeen', 'tourSeenPages', 'updatedAt']);
       allow delete: if isVerified() && isOwner(userId) && isValidId(docId);
     }
 

@@ -6,12 +6,33 @@ import { HeartDoodle, MoonStarsDoodle, PaperPlaneDoodle } from './Doodles';
 
 const SLIDE_INTERVAL_MS = 6500;
 const SLIDE_EASE = [0.22, 1, 0.36, 1] as const;
+const LIKED_QUOTES_KEY = 'the_book_liked_quotes_v1';
+
+function readLikedQuotes(): string[] {
+  try {
+    const raw = localStorage.getItem(LIKED_QUOTES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLikedQuotes(list: string[]): void {
+  try {
+    localStorage.setItem(LIKED_QUOTES_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore storage errors gracefully
+  }
+}
 
 export function QuoteSlideshow() {
   const [dateKey, setDateKey] = useState(() => todayISO());
   const [activeIndex, setActiveIndex] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1);
   const [paused, setPaused] = useState(false);
+  const [likedQuotes, setLikedQuotes] = useState<string[]>(() => readLikedQuotes());
 
   // Automatically renew the quote deck at exact local midnight (12:00 AM) and when returning to the tab
   useEffect(() => {
@@ -52,6 +73,17 @@ export function QuoteSlideshow() {
   const quotes = useMemo(() => getDailyQuotes(dateKey, 5), [dateKey]);
   const safeIndex = activeIndex % quotes.length;
   const currentQuote = quotes[safeIndex];
+  const isLiked = likedQuotes.includes(currentQuote.text);
+
+  const toggleLikeQuote = () => {
+    setLikedQuotes((prev) => {
+      const next = prev.includes(currentQuote.text)
+        ? prev.filter((q) => q !== currentQuote.text)
+        : [...prev, currentQuote.text];
+      writeLikedQuotes(next);
+      return next;
+    });
+  };
 
   // Auto-advance slideshow smoothly while not hovered/paused
   useEffect(() => {
@@ -173,7 +205,18 @@ export function QuoteSlideshow() {
           <span className="hidden sm:inline font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--text-muted)]">
             Renews 12am
           </span>
-          <HeartDoodle className="h-4 w-4" />
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.85 }}
+            onClick={toggleLikeQuote}
+            aria-pressed={isLiked}
+            aria-label={isLiked ? 'Unlike quote' : 'Like quote'}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-paper-soft)] ${
+              isLiked ? 'text-[#e05252]' : 'text-[var(--accent-sage)]'
+            }`}
+          >
+            <HeartDoodle className="h-4 w-4" filled={isLiked} />
+          </motion.button>
           <PaperPlaneDoodle className="h-4 w-4" />
         </div>
       </div>

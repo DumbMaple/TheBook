@@ -41,11 +41,15 @@ import { TasksView } from './components/views/TasksView';
 import { DiaryView } from './components/views/DiaryView';
 import { FloatingCompanion } from './components/FloatingCompanion';
 import {
-  AppTutorial,
-  CURRENT_TUTORIAL_VERSION,
-  readLocalTutorialVersion,
-  writeLocalTutorialVersion,
-} from './components/AppTutorial';
+  clearLocalTourSeenPages,
+  CURRENT_TOUR_VERSION,
+  PagePointerTour,
+} from './components/PagePointerTour';
+import {
+  InstallFirstPopup,
+  isInstallPopupDismissedToday,
+} from './components/InstallFirstPopup';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import { CalendarView } from './components/views/CalendarView';
 import { ScreenTimeView } from './components/views/ScreenTimeView';
 import { SpotifyView } from './components/views/SpotifyView';
@@ -109,15 +113,16 @@ function BookAppShell() {
   const [modalDefaultDate, setModalDefaultDate] = useState<string | undefined>(undefined);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null);
   const [sharedDiaryEntry, setSharedDiaryEntry] = useState<DiaryEntry | null>(null);
+  const { isInstalled } = usePWAInstall();
   const [notifOpen, setNotifOpen] = useState(false);
-  const [notifTab, setNotifTab] = useState<'notes' | 'reminders'>('notes');
   const [seenReleaseId, setSeenReleaseId] = useState<string>(() => readSeenReleaseId());
   const [calendarDaySheetOpen, setCalendarDaySheetOpen] = useState(false);
   const [spotifySettingsOpen, setSpotifySettingsOpen] = useState(false);
   const [companionOpen, setCompanionOpen] = useState(false);
   const [openDiaryEntryId, setOpenDiaryEntryId] = useState<string | null>(null);
-  const [tutorialDismissed, setTutorialDismissed] = useState(false);
-  const [tutorialForcedOpen, setTutorialForcedOpen] = useState(false);
+  const [installPopupDismissed, setInstallPopupDismissed] = useState<boolean>(() =>
+    isInstallPopupDismissedToday(),
+  );
   const [focusConnectionsToken, setFocusConnectionsToken] = useState(0);
 
   const syncOverlayFromHistory = useCallback((overlay: OverlayId | null) => {
@@ -135,8 +140,8 @@ function BookAppShell() {
 
   const latestRelease = AUTHOR_NOTES[0];
   const hasUnreadRelease = Boolean(latestRelease && seenReleaseId !== latestRelease.id);
-  const unreadCount = store.notifications.filter((n) => !n.read).length;
-  const bellHasUnread = unreadCount > 0 || hasUnreadRelease;
+  const bellHasUnread = hasUnreadRelease;
+  const showInstallFirstPopup = !isInstalled && !installPopupDismissed;
   const spotifyConnected = connected.records.spotify.status === 'connected';
   const stravaConnected = connected.records.strava.status === 'connected';
   const connectedCount = (spotifyConnected ? 1 : 0) + (stravaConnected ? 1 : 0);
@@ -261,15 +266,9 @@ function BookAppShell() {
       closeOverlay('notifications');
     } else {
       setMoreOpen(false);
-      if (hasUnreadRelease) {
-        setNotifTab('notes');
-        markLatestReleaseSeen();
-      } else if (unreadCount > 0) {
-        setNotifTab('reminders');
-      }
+      markLatestReleaseSeen();
       setNotifOpen(true);
       pushOverlay('notifications');
-      if (unreadCount > 0) store.markAllNotificationsRead();
     }
   };
 
@@ -548,15 +547,11 @@ function BookAppShell() {
             <button
               type="button"
               onClick={handleToggleNotifications}
-              aria-label="Open notifications and author's notes"
+              aria-label="Open author's notes"
               className="relative flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)]"
             >
               <Bell className="h-4 w-4" />
-              {bellHasUnread && (
-                <span className="sr-only">
-                  {hasUnreadRelease ? 'New update note available' : `${unreadCount} unread reminders`}
-                </span>
-              )}
+              {bellHasUnread && <span className="sr-only">New update note available</span>}
               {bellHasUnread && (
                 <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#B46E61]" aria-hidden="true" />
               )}
@@ -574,13 +569,13 @@ function BookAppShell() {
               <span className="hidden sm:inline">Add task</span>
             </button>
 
-            {/* In-app Author's Notes + Notification Center Popover */}
+            {/* In-app Author's Notes Popover ONLY */}
             <AnimatePresence>
               {notifOpen && (
                 <>
                   <button
                     type="button"
-                    aria-label="Close notifications popover"
+                    aria-label="Close author's notes popover"
                     onClick={() => closeOverlay('notifications')}
                     className="fixed inset-0 z-30 cursor-default bg-transparent"
                   />
@@ -592,41 +587,9 @@ function BookAppShell() {
                     className="paper-card fixed sm:absolute right-4 sm:right-0 top-14 sm:top-12 z-40 w-[calc(100vw-2rem)] sm:w-[22rem] rounded-2xl p-4"
                   >
                     <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-hairline)]">
-                      <div
-                        role="tablist"
-                        aria-label="Updates and reminders"
-                        className="inline-flex rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] p-0.5"
-                      >
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={notifTab === 'notes'}
-                          onClick={() => {
-                            setNotifTab('notes');
-                            markLatestReleaseSeen();
-                          }}
-                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                            notifTab === 'notes'
-                              ? 'bg-[var(--bg-paper-solid)] text-[var(--text-primary)] shadow-xs'
-                              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                          }`}
-                        >
-                          Author&apos;s Notes
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={notifTab === 'reminders'}
-                          onClick={() => setNotifTab('reminders')}
-                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                            notifTab === 'reminders'
-                              ? 'bg-[var(--bg-paper-solid)] text-[var(--text-primary)] shadow-xs'
-                              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                          }`}
-                        >
-                          Reminders
-                        </button>
-                      </div>
+                      <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent-sage)]">
+                        Author&apos;s Notes
+                      </span>
                       <button
                         type="button"
                         onClick={() => closeOverlay('notifications')}
@@ -636,50 +599,33 @@ function BookAppShell() {
                       </button>
                     </div>
 
-                    {notifTab === 'notes' ? (
-                      <div className="mt-3 max-h-80 overflow-y-auto space-y-4 pr-0.5">
-                        {AUTHOR_NOTES.map((note) => (
-                          <article key={note.id} className="space-y-2 pb-3 border-b border-[var(--border-hairline)] last:border-b-0 last:pb-0">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-[var(--accent-sage)]">
-                                {note.date}
+                    <div className="mt-3 max-h-80 overflow-y-auto space-y-4 pr-0.5">
+                      {AUTHOR_NOTES.map((note) => (
+                        <article key={note.id} className="space-y-2 pb-3 border-b border-[var(--border-hairline)] last:border-b-0 last:pb-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-[var(--accent-sage)]">
+                              {note.date}
+                            </span>
+                            {note.version && (
+                              <span className="rounded-full bg-[var(--accent-olive-soft)] px-2 py-0.5 font-mono text-[10px] text-[var(--accent-sage)]">
+                                {note.version}
                               </span>
-                              {note.version && (
-                                <span className="rounded-full bg-[var(--accent-olive-soft)] px-2 py-0.5 font-mono text-[10px] text-[var(--accent-sage)]">
-                                  {note.version}
-                                </span>
-                              )}
-                            </div>
-                            <h3 className="font-serif text-[16px] font-medium text-[var(--text-primary)] leading-snug">
-                              {note.title}
-                            </h3>
-                            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                              {note.summary}
-                            </p>
-                            <ul className="space-y-1 text-[12px] leading-relaxed text-[var(--text-muted)] list-disc pl-4">
-                              {note.changes.map((line, i) => (
-                                <li key={`${note.id}-${i}`}>{line}</li>
-                              ))}
-                            </ul>
-                          </article>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="mt-2 max-h-72 overflow-y-auto divide-y divide-[var(--border-hairline)]">
-                        {store.notifications.length === 0 ? (
-                          <p className="py-5 text-center text-xs text-[var(--text-muted)]">
-                            All quiet right now.
+                            )}
+                          </div>
+                          <h3 className="font-serif text-[16px] font-medium text-[var(--text-primary)] leading-snug">
+                            {note.title}
+                          </h3>
+                          <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                            {note.summary}
                           </p>
-                        ) : (
-                          store.notifications.map((n) => (
-                            <div key={n.id} className="py-2.5">
-                              <p className="text-xs font-medium text-[var(--text-primary)]">{n.title}</p>
-                              <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">{n.body}</p>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    )}
+                          <ul className="space-y-1 text-[12px] leading-relaxed text-[var(--text-muted)] list-disc pl-4">
+                            {note.changes.map((line, i) => (
+                              <li key={`${note.id}-${i}`}>{line}</li>
+                            ))}
+                          </ul>
+                        </article>
+                      ))}
+                    </div>
                   </motion.div>
                 </>
               )}
@@ -838,7 +784,6 @@ function BookAppShell() {
                   authNotice={store.authNotice}
                   authLoading={store.authLoading}
                   profile={store.profile}
-                  reminders={store.reminders}
                   notificationPermission={store.notificationPermission}
                   onSignIn={() => void store.signInWithGoogle()}
                   onLinkGoogle={() => store.linkGoogleAccount()}
@@ -846,13 +791,14 @@ function BookAppShell() {
                   onSendPasswordReset={(em) => store.sendPasswordReset(em)}
                   onSignOut={() => void store.signOutUser()}
                   onUpdateProfile={(patch) => void store.updateProfile(patch)}
-                  onRequestNotificationPermission={() => void store.requestNotificationPermission()}
-                  onSendTestNotification={store.sendTestNotification}
-                  onAddReminder={(title, time, recurring, date) =>
-                    void store.addReminder(title, time, recurring, date)
-                  }
-                  onToggleReminder={(id) => void store.toggleReminder(id)}
-                  onDeleteReminder={(id) => void store.deleteReminder(id)}
+                  onRefreshNotificationPermission={() => {
+                    store.refreshNotificationPermission();
+                    if (typeof window !== 'undefined' && 'Notification' in window) {
+                      void store.updateProfile({
+                        remindersEnabled: Notification.permission === 'granted',
+                      });
+                    }
+                  }}
                   connectedAppsController={{
                     records: connected.records,
                     screenTimeLogs: connected.screenTimeLogs,
@@ -872,7 +818,11 @@ function BookAppShell() {
                     onOpenSection: (target) => handleNavigate(target),
                   }}
                   focusConnectionsToken={focusConnectionsToken}
-                  onReplayTutorial={() => setTutorialForcedOpen(true)}
+                  onReplayTutorial={() => {
+                    clearLocalTourSeenPages();
+                    void store.updateProfile({ tourSeenPages: {} });
+                    handleNavigate('home');
+                  }}
                 />
               )}
             </PageShellTransition>
@@ -1207,20 +1157,33 @@ function BookAppShell() {
         onMarkTaskDone={(taskId) => void store.toggleTask(taskId)}
       />
 
-      {/* Versioned interactive tutorial — runs once for EVERY user (new, old, & owner) */}
-      <AppTutorial
-        open={
-          tutorialForcedOpen ||
-          (!tutorialDismissed &&
-            (store.profile.tutorialVersionSeen ?? 0) !== CURRENT_TUTORIAL_VERSION &&
-            readLocalTutorialVersion() !== CURRENT_TUTORIAL_VERSION)
+      {/* Install-First popup shown BEFORE page pointer tours when not installed in standalone mode */}
+      <InstallFirstPopup
+        open={showInstallFirstPopup}
+        onClose={() => setInstallPopupDismissed(true)}
+      />
+
+      {/* Real on-page spotlight + SVG arrow pointer tour (CURRENT_TOUR_VERSION = 2) */}
+      <PagePointerTour
+        section={section}
+        blocked={
+          showInstallFirstPopup ||
+          companionOpen ||
+          taskModalOpen ||
+          moreOpen ||
+          notifOpen ||
+          pendingDelete !== null
         }
-        companionName={store.profile.companionName || 'Milo'}
-        onComplete={() => {
-          setTutorialForcedOpen(false);
-          setTutorialDismissed(true);
-          writeLocalTutorialVersion(CURRENT_TUTORIAL_VERSION);
-          void store.updateProfile({ tutorialVersionSeen: CURRENT_TUTORIAL_VERSION });
+        profileTourSeenPages={store.profile.tourSeenPages}
+        contextData={{
+          tasksCount: store.tasks.length,
+          diaryCount: store.diaryEntries.length,
+          habitsCount: store.habits.length,
+          companionName: store.profile.companionName || 'Milo',
+        }}
+        onMarkPageSeen={(pageId, version) => {
+          const next = { ...(store.profile.tourSeenPages || {}), [pageId]: version || CURRENT_TOUR_VERSION };
+          void store.updateProfile({ tourSeenPages: next });
         }}
       />
       </div>

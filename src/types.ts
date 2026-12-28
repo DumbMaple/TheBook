@@ -167,6 +167,7 @@ export interface UserProfile {
   checkInStyle?: string;
   preferredLanguage?: string;
   tutorialVersionSeen?: number;
+  tourSeenPages?: Record<string, number>;
 }
 
 export interface InAppNotification {

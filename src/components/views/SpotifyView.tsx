@@ -234,6 +234,7 @@ export function SpotifyView({
 
           <button
             type="button"
+            data-tour="spotify-menu"
             onClick={openDrawer}
             aria-label="Open Spotify settings"
             aria-expanded={drawerOpen}
@@ -279,6 +280,7 @@ export function SpotifyView({
         <>
           {/* Clean underline navigation tabs directly under header */}
           <div
+            data-tour="spotify-tabs"
             role="tablist"
             aria-label="Spotify sections"
             className="flex items-center gap-1 overflow-x-auto border-b border-[var(--border-hairline)] pb-1"
