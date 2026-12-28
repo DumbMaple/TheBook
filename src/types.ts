@@ -92,13 +92,23 @@ export interface SuggestedTask {
   status?: 'pending' | 'added' | 'dismissed';
 }
 
+export interface SuggestedCompletion {
+  taskId: string;
+  title: string;
+  status?: 'pending' | 'done' | 'dismissed';
+}
+
 export interface CompanionMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
   createdAt: string;
   suggestedTasks?: SuggestedTask[];
+  suggestedCompletions?: SuggestedCompletion[];
   sharedDiaryTitle?: string;
+  audioUrl?: string;
+  audioDurationSec?: number;
+  isVoiceNote?: boolean;
 }
 
 export interface ReminderItem {
@@ -139,7 +149,7 @@ export interface UserProfile {
   displayName: string;
   theme: ThemeMode;
   companionName: string;
-  companionVibe: CompanionVibe;
+  companionVibe?: CompanionVibe;
   miloAvatar?: MiloAvatarStyle;
   rememberChats?: boolean;
   storeChatHistory?: boolean;
@@ -150,8 +160,13 @@ export interface UserProfile {
   eveningCheckInTime: string;
   customCategories: string[];
   onboardingCompleted?: boolean;
+  experienceLevel?: string;
   primaryPurpose?: string;
+  primaryPurposes?: string[];
   routinePreference?: string;
+  checkInStyle?: string;
+  preferredLanguage?: string;
+  tutorialVersionSeen?: number;
 }
 
 export interface InAppNotification {

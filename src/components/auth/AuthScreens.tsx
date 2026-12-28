@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  Fingerprint,
   KeyRound,
   Loader2,
   MailCheck,
@@ -19,9 +18,7 @@ import type { User } from 'firebase/auth';
 import type { AuthViewMode } from '../../types';
 import {
   getPasswordStrength,
-  isPasskeySupported,
   validateEmail,
-  validateOtpCode,
   validatePassword,
 } from '../../lib/authCapabilities';
 import { StarryBackground } from '../StarryBackground';
@@ -154,16 +151,6 @@ export function AuthScreens(props: AuthScreensProps) {
   const [confirmPw, setConfirmPw] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [localError, setLocalError] = useState('');
-  const [resendCooldown, setResendCooldown] = useState(0);
-
-  // Real server-backed 6-digit Email OTP states
-  const [otpConfigured, setOtpConfigured] = useState<boolean | null>(null);
-  const [otpCode, setOtpCode] = useState('');
-  const [otpBusy, setOtpBusy] = useState(false);
-  const [otpMessage, setOtpMessage] = useState('');
-  const [otpError, setOtpError] = useState('');
-
-  const passkeyAvailable = isPasskeySupported();
 
   useEffect(() => {
     if (pendingEmailHint && !email) setEmail(pendingEmailHint);
@@ -171,30 +158,6 @@ export function AuthScreens(props: AuthScreensProps) {
 
   useEffect(() => {
     setLocalError('');
-    setOtpError('');
-    setOtpMessage('');
-  }, [mode]);
-
-  useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const t = window.setTimeout(() => setResendCooldown((c) => c - 1), 1000);
-    return () => window.clearTimeout(t);
-  }, [resendCooldown]);
-
-  useEffect(() => {
-    if (mode !== 'verify') return;
-    let active = true;
-    fetch('/api/auth/otp/status')
-      .then((r) => r.json())
-      .then((data: { configured?: boolean }) => {
-        if (active) setOtpConfigured(Boolean(data.configured));
-      })
-      .catch(() => {
-        if (active) setOtpConfigured(false);
-      });
-    return () => {
-      active = false;
-    };
   }, [mode]);
 
   const displayedError = localError || error;
@@ -235,67 +198,6 @@ export function AuthScreens(props: AuthScreensProps) {
     if (!pwCheck.valid) return setLocalError(pwCheck.error);
     if (password !== confirmPw) return setLocalError('New passwords do not match.');
     await onConfirmReset(password);
-  };
-
-  const handleSendOtp = async () => {
-    const targetEmail = user?.email || email.trim();
-    const check = validateEmail(targetEmail);
-    if (!check.valid) {
-      setOtpError(check.error);
-      return;
-    }
-    setOtpBusy(true);
-    setOtpError('');
-    setOtpMessage('');
-    try {
-      const resp = await fetch('/api/auth/otp/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: targetEmail }),
-      });
-      const data = (await resp.json()) as { sent?: boolean; error?: string };
-      if (!resp.ok) {
-        setOtpError(data.error || 'Could not send a verification code right now.');
-      } else {
-        setOtpMessage(`A 6-digit code was emailed to ${targetEmail}. It expires in 10 minutes.`);
-        setResendCooldown(60);
-      }
-    } catch {
-      setOtpError('Network error while sending the code.');
-    } finally {
-      setOtpBusy(false);
-    }
-  };
-
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const check = validateOtpCode(otpCode);
-    if (!check.valid) {
-      setOtpError(check.error);
-      return;
-    }
-    const targetEmail = user?.email || email.trim();
-    setOtpBusy(true);
-    setOtpError('');
-    setOtpMessage('');
-    try {
-      const resp = await fetch('/api/auth/otp/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: targetEmail, code: otpCode }),
-      });
-      const data = (await resp.json()) as { verified?: boolean; error?: string };
-      if (!resp.ok || !data.verified) {
-        setOtpError(data.error || 'Code did not match.');
-      } else {
-        setOtpMessage('6-digit code confirmed! Now tap "I verified my email" once you click the Firebase link to unlock cloud sync.');
-        setOtpCode('');
-      }
-    } catch {
-      setOtpError('Network error while verifying the code.');
-    } finally {
-      setOtpBusy(false);
-    }
   };
 
   return (
@@ -480,13 +382,6 @@ export function AuthScreens(props: AuthScreensProps) {
                       </button>
                     </form>
 
-                    {passkeyAvailable && (
-                      <p className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-                        <Fingerprint className="h-3.5 w-3.5 text-[var(--accent-sage)]" />
-                        <span>Passkey support coming soon</span>
-                      </p>
-                    )}
-
                     <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-5 text-xs text-[var(--text-secondary)]">
                       <button
                         type="button"
@@ -500,7 +395,7 @@ export function AuthScreens(props: AuthScreensProps) {
                         onClick={() => onNavigate('verify')}
                         className="text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline"
                       >
-                        Verify email / OTP
+                        Verify email
                       </button>
                     </div>
                   </div>
@@ -537,7 +432,7 @@ export function AuthScreens(props: AuthScreensProps) {
                     <form onSubmit={handleSignupSubmit} className="space-y-3.5" noValidate>
                       <div>
                         <label htmlFor="signup-name" className="block text-xs font-medium text-[var(--text-secondary)]">
-                          Display name
+                          Full Name
                         </label>
                         <input
                           id="signup-name"
@@ -552,7 +447,7 @@ export function AuthScreens(props: AuthScreensProps) {
 
                       <div>
                         <label htmlFor="signup-email" className="block text-xs font-medium text-[var(--text-secondary)]">
-                          Email address
+                          Email Address
                         </label>
                         <input
                           id="signup-email"
@@ -625,7 +520,7 @@ export function AuthScreens(props: AuthScreensProps) {
                   </div>
                 )}
 
-                {/* 3. EMAIL VERIFICATION & OTP */}
+                {/* 3. EMAIL VERIFICATION */}
                 {mode === 'verify' && (
                   <div className="space-y-5">
                     <div className="flex items-start gap-3">
@@ -638,8 +533,8 @@ export function AuthScreens(props: AuthScreensProps) {
                         </h2>
                         <p className="mt-1 text-sm text-[var(--text-secondary)]">
                           {user?.email
-                            ? `We sent a verification link to ${user.email}.`
-                            : 'Confirm your email address with a verification link or 6-digit code.'}
+                            ? `We sent a verification link to ${user.email}. Open it to activate your account.`
+                            : 'Sign in with your email and password to resend your Firebase verification link.'}
                         </p>
                       </div>
                     </div>
@@ -647,7 +542,7 @@ export function AuthScreens(props: AuthScreensProps) {
                     {user && (
                       <div className="rounded-2xl border border-[var(--accent-sage)]/35 bg-[var(--accent-olive-soft)] p-4 space-y-3">
                         <p className="text-xs font-medium text-[var(--text-primary)]">
-                          Step 1 — Open the Firebase verification link in your inbox
+                          Open the verification link in your inbox, then tap below.
                         </p>
                         <div className="flex flex-wrap gap-2">
                           <button
@@ -671,68 +566,6 @@ export function AuthScreens(props: AuthScreensProps) {
                         </div>
                       </div>
                     )}
-
-                    {/* Real 6-digit Email OTP section (server-backed) */}
-                    <form
-                      onSubmit={handleVerifyOtp}
-                      className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)]/70 p-4 space-y-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-medium text-[var(--text-primary)]">6-digit email OTP code</p>
-                        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-muted)]">
-                          {otpConfigured === null ? 'Checking...' : otpConfigured ? 'Ready' : 'Optional setup'}
-                        </span>
-                      </div>
-
-                      {!user && (
-                        <input
-                          type="email"
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="you@example.com"
-                          aria-label="Email for OTP code"
-                          className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-solid)] px-3.5 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-olive)] focus:outline-none"
-                        />
-                      )}
-
-                      {otpConfigured === false && (
-                        <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                          6-digit email codes require <code className="font-mono">RESEND_API_KEY</code> on the server. Firebase&apos;s verification link above works immediately with no extra setup.
-                        </p>
-                      )}
-
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={6}
-                          value={otpCode}
-                          onChange={(e) => setOtpCode(e.target.value.replace(/[^\d]/g, '').slice(0, 6))}
-                          placeholder="000000"
-                          aria-label="6-digit OTP code"
-                          className="min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-solid)] px-3 py-2 text-center font-mono text-base tracking-[0.22em] sm:tracking-[0.35em] text-[var(--text-primary)] focus:border-[var(--accent-olive)] focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          disabled={otpBusy || resendCooldown > 0}
-                          onClick={() => void handleSendOtp()}
-                          className="shrink-0 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-paper-solid)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-paper-soft)] disabled:opacity-55 whitespace-nowrap"
-                        >
-                          {resendCooldown > 0 ? `Wait ${resendCooldown}s` : 'Send code'}
-                        </button>
-                      </div>
-
-                      {otpError && <p className="text-[11px] text-[#8f2d23] dark:text-[#f4b9b0]">{otpError}</p>}
-                      {otpMessage && <p className="text-[11px] text-[var(--accent-sage)]">{otpMessage}</p>}
-
-                      <button
-                        type="submit"
-                        disabled={otpBusy || otpCode.length !== 6}
-                        className="w-full rounded-xl bg-[var(--accent-olive)] px-4 py-2.5 text-xs font-medium text-white dark:text-[#090909] hover:opacity-90 disabled:opacity-45"
-                      >
-                        {otpBusy ? 'Verifying...' : 'Verify 6-digit code'}
-                      </button>
-                    </form>
 
                     <div className="flex items-center justify-between border-t border-[var(--border-hairline)] pt-4 text-xs">
                       <button

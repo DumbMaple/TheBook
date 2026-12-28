@@ -72,7 +72,7 @@ export function CompanionView({
   const [error, setError] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [personaName, setPersonaName] = useState(profile.companionName);
-  const [personaVibe, setPersonaVibe] = useState<CompanionVibe>(profile.companionVibe);
+  const [personaVibe, setPersonaVibe] = useState<CompanionVibe>(profile.companionVibe || 'gentle');
   const [avatarStyle, setAvatarStyle] = useState<MiloAvatarStyle>(
     profile.miloAvatar || readMiloAvatar(),
   );
@@ -95,7 +95,7 @@ export function CompanionView({
 
   useEffect(() => {
     setPersonaName(profile.companionName);
-    setPersonaVibe(profile.companionVibe);
+    setPersonaVibe(profile.companionVibe || 'gentle');
     if (profile.miloAvatar) {
       setAvatarStyle(profile.miloAvatar);
       saveMiloAvatar(profile.miloAvatar);

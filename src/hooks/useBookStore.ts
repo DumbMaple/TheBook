@@ -99,11 +99,15 @@ function makeId(prefix: string): string {
 
 export interface OnboardingPayload {
   displayName: string;
+  experienceLevel?: string;
   primaryPurpose: string;
+  primaryPurposes?: string[];
   routinePreference: string;
+  checkInStyle?: string;
+  preferredLanguage?: string;
   morningCheckInTime: string;
   eveningCheckInTime: string;
-  companionVibe: CompanionVibe;
+  companionVibe?: CompanionVibe;
   remindersEnabled: boolean;
 }
 
@@ -119,14 +123,13 @@ export function useBookStore() {
   const [resetEmail, setResetEmail] = useState('');
   const [pendingGoogleLink, setPendingGoogleLink] = useState<OAuthCredential | null>(null);
   const [pendingEmailHint, setPendingEmailHint] = useState('');
-  const [otpVerifiedFlag, setOtpVerifiedFlag] = useState(false);
   const [profileLoaded, setProfileLoaded] = useState(false);
 
   const [profile, setProfile] = useState<UserProfile>(() => {
-    const savedTheme = safeRead<string>(KEYS.theme, () => 'light');
+    const savedTheme = safeRead<string>(KEYS.theme, () => 'dark');
     return {
       ...createDefaultProfile('Sunshine', false),
-      theme: savedTheme === 'dark' ? 'dark' : 'light',
+      theme: savedTheme === 'light' ? 'light' : 'dark',
     };
   });
   const [tasks, setTasks] = useState<TaskItem[]>([]);
@@ -237,7 +240,6 @@ export function useBookStore() {
         setHabits([]);
         setCompanionMessages([]);
         setReminders([]);
-        setOtpVerifiedFlag(false);
       } else if (!nextUser.emailVerified) {
         setProfileLoaded(false);
         setAuthView((prev) => (prev === 'verified' || prev === 'reset' ? prev : 'verify'));
@@ -264,7 +266,7 @@ export function useBookStore() {
             const d = snap.data();
             setProfile({
               displayName: String(d.displayName || user?.displayName || 'Sunshine'),
-              theme: d.theme === 'dark' ? 'dark' : 'light',
+              theme: d.theme === 'light' ? 'light' : 'dark',
               companionName: String(d.companionName || 'Milo'),
               companionVibe:
                 d.companionVibe === 'coach' || d.companionVibe === 'calm' ? d.companionVibe : 'gentle',
@@ -282,8 +284,17 @@ export function useBookStore() {
                   : DEFAULT_CATEGORIES,
               // Existing profiles without an explicit false skip onboarding cleanly
               onboardingCompleted: d.onboardingCompleted !== false,
+              experienceLevel: typeof d.experienceLevel === 'string' ? d.experienceLevel : undefined,
               primaryPurpose: typeof d.primaryPurpose === 'string' ? d.primaryPurpose : 'Daily planning',
-              routinePreference: typeof d.routinePreference === 'string' ? d.routinePreference : 'Steady daytime',
+              primaryPurposes: Array.isArray(d.primaryPurposes)
+                ? d.primaryPurposes.map(String)
+                : typeof d.primaryPurpose === 'string'
+                  ? [d.primaryPurpose]
+                  : ['Daily planning'],
+              routinePreference: typeof d.routinePreference === 'string' ? d.routinePreference : 'Daytime',
+              checkInStyle: typeof d.checkInStyle === 'string' ? d.checkInStyle : undefined,
+              preferredLanguage: typeof d.preferredLanguage === 'string' ? d.preferredLanguage : undefined,
+              tutorialVersionSeen: typeof d.tutorialVersionSeen === 'number' ? d.tutorialVersionSeen : 0,
             });
             setProfileLoaded(true);
           } else {
@@ -738,7 +749,6 @@ export function useBookStore() {
       setCompanionMessages([]);
       setReminders([]);
       setProfileLoaded(false);
-      setOtpVerifiedFlag(false);
     } catch (err) {
       setAuthError(mapFirebaseAuthError(err));
     }
@@ -748,13 +758,21 @@ export function useBookStore() {
     async (data: OnboardingPayload) => {
       if (!uid) return;
       const cleanName = data.displayName.trim().slice(0, 60) || 'Sunshine';
+      const purposes = (data.primaryPurposes && data.primaryPurposes.length > 0
+        ? data.primaryPurposes
+        : [data.primaryPurpose || 'Daily planning']
+      ).slice(0, 10);
       const patch: Partial<UserProfile> = {
         displayName: cleanName,
-        primaryPurpose: data.primaryPurpose.slice(0, 80),
+        ...(data.experienceLevel ? { experienceLevel: data.experienceLevel.slice(0, 60) } : {}),
+        primaryPurpose: purposes[0].slice(0, 80),
+        primaryPurposes: purposes,
         routinePreference: data.routinePreference.slice(0, 80),
+        ...(data.checkInStyle ? { checkInStyle: data.checkInStyle.slice(0, 60) } : {}),
+        ...(data.preferredLanguage ? { preferredLanguage: data.preferredLanguage.slice(0, 40) } : {}),
         morningCheckInTime: data.morningCheckInTime || '09:00',
         eveningCheckInTime: data.eveningCheckInTime || '21:00',
-        companionVibe: data.companionVibe,
+        ...(data.companionVibe ? { companionVibe: data.companionVibe } : {}),
         remindersEnabled: data.remindersEnabled,
         onboardingCompleted: true,
       };
@@ -1074,6 +1092,23 @@ export function useBookStore() {
     [],
   );
 
+  const updateSuggestedCompletionStatus = useCallback(
+    (messageId: string, index: number, status: 'done' | 'dismissed') => {
+      setCompanionMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== messageId || !m.suggestedCompletions) return m;
+          return {
+            ...m,
+            suggestedCompletions: m.suggestedCompletions.map((sc, idx) =>
+              idx === index ? { ...sc, status } : sc,
+            ),
+          };
+        }),
+      );
+    },
+    [],
+  );
+
   const clearCompanionHistory = useCallback(async () => {
     if (!uid || !isVerifiedSession) return;
     const ids = companionMessages.map((m) => m.id);
@@ -1305,8 +1340,6 @@ export function useBookStore() {
     hasResetCode: Boolean(resetCode),
     pendingGoogleLink: Boolean(pendingGoogleLink),
     pendingEmailHint,
-    otpVerifiedFlag,
-    setOtpVerifiedFlag,
     navigateAuth,
     clearFeedback,
     syncNotice,
@@ -1343,6 +1376,7 @@ export function useBookStore() {
     deleteMemory,
     appendCompanionMessage,
     updateSuggestedTaskStatus,
+    updateSuggestedCompletionStatus,
     clearCompanionHistory,
     addReminder,
     toggleReminder,

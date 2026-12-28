@@ -1,30 +1,39 @@
 export interface AuthorNote {
-  id: string; // e.g., '2026-12-28-spotify-home'
-  date: string; // e.g., 'Dec 28, 2026'
-  version?: string; // optional e.g., 'v1.4'
-  title: string; // short headline
+  id: string; // e.g., '2026-12-29-smoother-update'
+  date: string; // e.g., 'Dec 29, 2026'
+  version?: string; // optional e.g., 'v1.5'
+  title: string; // short, subtle headline (no spoilers)
   summary: string; // 1-line friendly summary
-  changes: string[]; // short plain-language bullet points
+  changes: string[]; // 2-3 short plain lines (4-7 words each)
 }
 
 /**
  * To announce a new update in the bell icon popover, prepend a new entry at index 0.
- * Any user who hasn't seen its `id` yet will automatically get an unread dot on the bell icon.
+ * New sign-ups always see the full past history; only the unread dot tracks the latest `id`.
  */
 export const AUTHOR_NOTES: AuthorNote[] = [
+  {
+    id: '2026-12-29-smoother-update',
+    date: 'Dec 29, 2026',
+    version: 'v1.5',
+    title: 'A smoother update',
+    summary: 'Fresh polish and a few nice surprises to try.',
+    changes: [
+      'Your companion floats anywhere you go',
+      'Cleaner calendar with mood dots',
+      'Faster voice notes & smoother onboarding',
+    ],
+  },
   {
     id: '2026-12-28-spotify-home',
     date: 'Dec 28, 2026',
     version: 'v1.4',
-    title: 'Calm Spotify Redesign & Aligned Home',
-    summary: 'Spotify now blends into TheBook theme, Home cards align cleanly, and Author’s Notes live in the bell menu.',
+    title: 'A calmer space',
+    summary: 'Balanced pages and a softer Spotify look.',
     changes: [
-      'Redesigned the Spotify page with theme-matched colors, a right-side settings drawer, and separate Overview, Insights, and Alarm sections.',
-      'Added Today’s listening mood, Today’s top songs, listening rhythm bars, repeat rate, and clearer Spotify Alarm setup with countdowns and test chime.',
-      'Fixed playlist track counts when Spotify omits totals by showing “Playlist · Owner” instead of a misleading 0 tracks.',
-      'Aligned the Home page into a balanced two-row 7/5 desktop layout with zero floating height mismatch.',
-      'Smoothed out the Deep Diary writing area by removing horizontal notebook lines.',
-      'Added Author’s Notes right inside the bell popover alongside Reminders.',
+      'Theme-matched Spotify & settings drawer',
+      'Aligned Home cards & smooth Diary',
+      'Author’s Notes in the bell menu',
     ],
   },
 ];

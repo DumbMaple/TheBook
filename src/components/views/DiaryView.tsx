@@ -20,6 +20,7 @@ import {
 import { OpenBookDoodle, StarDoodle } from '../Doodles';
 import { MoodInPixels } from '../MoodInPixels';
 import { ScrollReveal } from '../MotionPrimitives';
+import { getAuthHeaders } from '../../lib/firebase';
 
 type BrowserSpeechRecognition = {
   lang: string;
@@ -81,6 +82,8 @@ export function DiaryView({
   entries,
   memories,
   companionName,
+  openEntryId,
+  onClearOpenEntry,
   onSaveEntry,
   onDeleteEntry,
   onShareEntryWithCompanion,
@@ -91,6 +94,8 @@ export function DiaryView({
   entries: DiaryEntry[];
   memories: MemoryItem[];
   companionName: string;
+  openEntryId?: string | null;
+  onClearOpenEntry?: () => void;
   onSaveEntry: (payload: Omit<DiaryEntry, 'id' | 'createdAt' | 'updatedAt'>, editId?: string) => void;
   onDeleteEntry: (entry: DiaryEntry) => void;
   onShareEntryWithCompanion: (entry: DiaryEntry) => void;
@@ -115,12 +120,40 @@ export function DiaryView({
   const [listening, setListening] = useState(false);
   const [interimText, setInterimText] = useState('');
   const [speechNotice, setSpeechNotice] = useState('');
+  const [transcribingFallback, setTranscribingFallback] = useState(false);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const fallbackRecorderRef = useRef<MediaRecorder | null>(null);
+  const fallbackChunksRef = useRef<Blob[]>([]);
+
+  // Open an exact entry when clicked from Calendar
+  useEffect(() => {
+    if (!openEntryId) return;
+    const target = entries.find((item) => item.id === openEntryId);
+    if (target) {
+      setSubTab('journal');
+      setEditingId(target.id);
+      setMode(target.mode);
+      setTitle(target.title);
+      setBody(target.body);
+      setMood(target.mood);
+      setTagsInput(target.tags.join(', '));
+      setDraftStatus('Editing');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      onClearOpenEntry?.();
+    }
+  }, [openEntryId, entries, onClearOpenEntry]);
 
   useEffect(() => {
     return () => {
       try {
         recognitionRef.current?.stop();
+      } catch {
+        // Ignore cleanup errors
+      }
+      try {
+        if (fallbackRecorderRef.current && fallbackRecorderRef.current.state !== 'inactive') {
+          fallbackRecorderRef.current.stop();
+        }
       } catch {
         // Ignore cleanup errors
       }
@@ -134,8 +167,84 @@ export function DiaryView({
       // Ignore stop errors
     }
     recognitionRef.current = null;
+    try {
+      if (fallbackRecorderRef.current && fallbackRecorderRef.current.state !== 'inactive') {
+        fallbackRecorderRef.current.stop();
+      }
+    } catch {
+      // Ignore stop errors
+    }
     setListening(false);
     setInterimText('');
+  };
+
+  const startFallbackTranscription = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setSpeechNotice('Speech-to-text isn’t supported in this browser. Type normally or use your keyboard’s mic.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+          ? 'audio/mp4'
+          : 'audio/webm';
+      const rec = new MediaRecorder(stream, { mimeType });
+      fallbackChunksRef.current = [];
+      rec.ondataavailable = (ev) => {
+        if (ev.data.size > 0) fallbackChunksRef.current.push(ev.data);
+      };
+      rec.onstop = async () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        fallbackRecorderRef.current = null;
+        setListening(false);
+        const blob = new Blob(fallbackChunksRef.current, { type: mimeType });
+        if (blob.size < 400) return;
+        setTranscribingFallback(true);
+        setSpeechNotice('Transcribing...');
+        try {
+          const base64 = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              const r = String(reader.result || '');
+              const comma = r.indexOf(',');
+              resolve(comma >= 0 ? r.slice(comma + 1) : r);
+            };
+            reader.onerror = () => reject(new Error('Read failed'));
+            reader.readAsDataURL(blob);
+          });
+          const headers = await getAuthHeaders();
+          const resp = await fetch('/api/diary/transcribe', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ audioBase64: base64, mimeType }),
+          });
+          const ct = resp.headers.get('content-type') || '';
+          if (!ct.includes('application/json')) {
+            throw new Error('Transcription service unavailable right now.');
+          }
+          const data = (await resp.json()) as { transcript?: string; error?: string };
+          if (!resp.ok || !data.transcript) {
+            throw new Error(data.error || 'Could not transcribe right now.');
+          }
+          setBody((prev) => {
+            const sep = prev && !/\s$/.test(prev) ? ' ' : '';
+            return `${prev}${sep}${data.transcript!.trim()}`;
+          });
+          setSpeechNotice('');
+        } catch (err) {
+          setSpeechNotice(err instanceof Error ? err.message : 'Could not transcribe right now.');
+        } finally {
+          setTranscribingFallback(false);
+        }
+      };
+      fallbackRecorderRef.current = rec;
+      rec.start();
+      setListening(true);
+    } catch {
+      setSpeechNotice('Microphone permission was denied. Allow mic access in your browser settings or type normally.');
+    }
   };
 
   const toggleDictation = () => {
@@ -146,7 +255,7 @@ export function DiaryView({
     setSpeechNotice('');
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
-      setSpeechNotice('Speech-to-text isn’t supported in this browser. Type normally or use your keyboard’s mic.');
+      void startFallbackTranscription();
       return;
     }
     try {
@@ -479,6 +588,7 @@ export function DiaryView({
                   <button
                     type="button"
                     onClick={toggleDictation}
+                    disabled={transcribingFallback}
                     aria-pressed={listening}
                     aria-label={listening ? 'Stop voice typing' : 'Speak into text diary'}
                     className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-medium transition-colors ${
