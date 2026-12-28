@@ -207,6 +207,7 @@ export function QuoteSlideshow() {
           </span>
           <motion.button
             type="button"
+            data-tour="home-quote-heart"
             whileTap={{ scale: 0.85 }}
             onClick={toggleLikeQuote}
             aria-pressed={isLiked}

@@ -562,9 +562,9 @@ export function SettingsView({
       {onReplayTutorial && (
         <ScrollReveal delay={0.18} className="paper-card rounded-2xl p-6 sm:p-7 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-xl font-medium text-[var(--text-primary)]">Quick tour</h2>
+            <h2 className="text-xl font-medium text-[var(--text-primary)]">Walkthrough</h2>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Show the on-page arrow guides on every section again.
+              Take the guided arrow tour across TheBook again anytime.
             </p>
           </div>
           <button
@@ -573,7 +573,7 @@ export function SettingsView({
             onClick={onReplayTutorial}
             className="min-h-[42px] shrink-0 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-paper-soft)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-paper)]"
           >
-            Replay tutorials
+            Replay walkthrough
           </button>
         </ScrollReveal>
       )}

@@ -3,15 +3,18 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { NavSection } from '../types';
 
-export const CURRENT_TOUR_VERSION = 2;
-export const TOUR_STORAGE_KEY = 'the_book_tour_seen_pages_v2';
+export const CURRENT_TOUR_VERSION = 3;
+export const WALKTHROUGH_STORAGE_KEY = 'the_book_walkthrough_version_v3';
 
-export interface TourStep {
+export interface WalkthroughStep {
   id: string;
-  target: string; // matches [data-tour="<target>"]
+  section: NavSection;
   title: string;
-  line: string; // strictly 1 short plain line
-  skipWhen?: (ctx: TourContextData) => boolean;
+  line: string;
+  target: string;
+  mobileTarget?: string;
+  desktopTarget?: string;
+  fallbackTarget?: string;
 }
 
 export interface TourContextData {
@@ -32,188 +35,133 @@ interface RectBox {
   bottom: number;
 }
 
-const SUPPORTED_TOUR_PAGES = new Set<NavSection>([
-  'home',
-  'tasks',
-  'diary',
-  'calendar',
-  'spotify',
-  'settings',
-]);
-
-function buildPageSteps(page: NavSection, ctx: TourContextData): TourStep[] {
+function buildWalkthroughSteps(ctx: TourContextData): WalkthroughStep[] {
   const companion = ctx.companionName || 'Milo';
-  switch (page) {
-    case 'home':
-      return [
-        {
-          id: 'home-add-task',
-          target: 'home-add-task',
-          title: 'Add a task',
-          line:
-            ctx.tasksCount > 0
-              ? 'Add a new task with a time for background alerts anytime.'
-              : 'Add your first task with a time to get alerts outside the app.',
-        },
-        {
-          id: 'home-quick-add',
-          target: 'home-quick-add',
-          title: 'Quick capture',
-          line: 'Type here and tap Add to save something for today fast.',
-          skipWhen: (c) => c.tasksCount >= 5,
-        },
-        {
-          id: 'home-quotes',
-          target: 'home-quotes',
-          title: 'Daily notes',
-          line: 'Fresh quotes every midnight—tap the heart to save favorites.',
-        },
-        {
-          id: 'home-companion',
-          target: 'home-companion',
-          title: companion,
-          line: `Tap ${companion} anytime to chat, send voice notes, or check off tasks.`,
-        },
-      ];
-    case 'tasks':
-      return [
-        {
-          id: 'tasks-new',
-          target: 'tasks-new',
-          title: 'New task',
-          line: 'Set a date and time to trigger an outside-app alert.',
-        },
-        {
-          id: 'tasks-tabs',
-          target: 'tasks-tabs',
-          title: 'Task views',
-          line: 'Switch between Today, Upcoming, Completed, and Habits here.',
-        },
-        {
-          id: 'tasks-filters',
-          target: 'tasks-filters',
-          title: 'Search & filter',
-          line: 'Quickly narrow tasks by status, category, or priority.',
-        },
-      ];
-    case 'diary':
-      return [
-        {
-          id: 'diary-tabs',
-          target: 'diary-tabs',
-          title: 'Your diary',
-          line: 'Jump between Journal entries, Mood calendar, and Memories.',
-        },
-        {
-          id: 'diary-mood',
-          target: 'diary-mood',
-          title: 'Mood color',
-          line: 'Pick a mood to add its color dot onto your calendar.',
-        },
-        {
-          id: 'diary-dictate',
-          target: 'diary-dictate',
-          title: 'Voice typing',
-          line: 'Speak your thoughts straight into editable text.',
-        },
-      ];
-    case 'calendar':
-      return [
-        {
-          id: 'calendar-modes',
-          target: 'calendar-modes',
-          title: 'Calendar views',
-          line: 'Flip between Monthly, Weekly, and Yearly layouts here.',
-        },
-        {
-          id: 'calendar-settings',
-          target: 'calendar-settings',
-          title: 'Display filter',
-          line: 'Choose whether to show Tasks, Diary entries, or Both.',
-        },
-        {
-          id: 'calendar-notes',
-          target: 'calendar-notes',
-          title: 'Monthly notes',
-          line: 'Jot freeform reminders or intentions for the month.',
-        },
-      ];
-    case 'spotify':
-      return [
-        {
-          id: 'spotify-tabs',
-          target: 'spotify-tabs',
-          title: 'Spotify tabs',
-          line: 'Explore your Overview, listening Insights, and Alarms.',
-        },
-        {
-          id: 'spotify-menu',
-          target: 'spotify-menu',
-          title: 'Spotify menu',
-          line: 'Sync your listening data or manage connection settings here.',
-        },
-      ];
-    case 'settings':
-      return [
-        {
-          id: 'settings-task-alerts',
-          target: 'settings-task-alerts',
-          title: 'Task alerts',
-          line: 'Turn on background push alerts for scheduled tasks here.',
-        },
-        {
-          id: 'settings-appearance',
-          target: 'settings-appearance',
-          title: 'Appearance',
-          line: 'Switch between Black dark mode and calm Light mode anytime.',
-        },
-        {
-          id: 'settings-replay-tour',
-          target: 'settings-replay-tour',
-          title: 'Replay guides',
-          line: 'Tap here anytime to show these arrows on every page again.',
-        },
-      ];
-    default:
-      return [];
-  }
+  return [
+    {
+      id: 'home-quote-heart',
+      section: 'home',
+      title: 'Daily quotes',
+      line: 'Like any daily quote to turn the heart red.',
+      target: 'home-quote-heart',
+      fallbackTarget: 'home-quotes',
+    },
+    {
+      id: 'home-today-list',
+      section: 'home',
+      title: "Today's list",
+      line: "Your day's tasks live right here.",
+      target: 'home-today-list',
+      fallbackTarget: 'home-quick-add',
+    },
+    {
+      id: 'theme-toggle',
+      section: 'home',
+      title: 'Theme switch',
+      line: 'Dark mode is default—tap here anytime to switch themes.',
+      target: 'nav-theme-desktop',
+      mobileTarget: 'nav-theme-mobile',
+      desktopTarget: 'nav-theme-desktop',
+    },
+    {
+      id: 'tasks-new',
+      section: 'tasks',
+      title: 'Tasks',
+      line: 'Schedule tasks with a time for outside-app alerts.',
+      target: 'tasks-new',
+      fallbackTarget: 'tasks-tabs',
+    },
+    {
+      id: 'diary-dictate',
+      section: 'diary',
+      title: 'Diary',
+      line: 'Write or dictate privately—each page logs your mood.',
+      target: 'diary-dictate',
+      fallbackTarget: 'diary-tabs',
+    },
+    {
+      id: 'calendar-settings',
+      section: 'calendar',
+      title: 'Calendar',
+      line: 'See tasks, diary titles, and mood dots on any date.',
+      target: 'calendar-settings',
+      fallbackTarget: 'calendar-modes',
+    },
+    {
+      id: 'calendar-notes',
+      section: 'calendar',
+      title: 'Monthly notes',
+      line: 'Keep quick monthly notes tucked right underneath.',
+      target: 'calendar-notes',
+    },
+    {
+      id: 'nav-more-or-sidebar',
+      section: 'calendar',
+      title: 'Explore more',
+      line: 'Open Insights, Connected Apps, and Settings here.',
+      target: 'nav-sidebar-links',
+      mobileTarget: 'nav-more-mobile',
+      desktopTarget: 'nav-sidebar-links',
+    },
+    {
+      id: 'settings-replay',
+      section: 'settings',
+      title: 'Settings',
+      line: 'Manage Spotify, Strava, Screen Time, or replay this tour anytime.',
+      target: 'settings-replay-tour',
+      fallbackTarget: 'settings-task-alerts',
+    },
+    {
+      id: 'floating-companion',
+      section: 'home',
+      title: companion,
+      line: `Tap ${companion} anytime to chat, send voice notes, or check off tasks.`,
+      target: 'home-companion',
+    },
+    {
+      id: 'nav-bell',
+      section: 'home',
+      title: "Author's Notes",
+      line: "Open the bell for short Author's Notes on updates.",
+      target: 'nav-bell',
+    },
+  ];
 }
 
-export function readLocalTourSeenPages(): Record<string, number> {
+export function readLocalWalkthroughVersion(): number {
   try {
-    const raw = localStorage.getItem(TOUR_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const clean: Record<string, number> = {};
-    for (const [k, v] of Object.entries(parsed)) {
-      if (typeof v === 'number' && Number.isFinite(v)) clean[k] = v;
-    }
-    return clean;
+    const raw = localStorage.getItem(WALKTHROUGH_STORAGE_KEY);
+    const n = raw ? Number(raw) : 0;
+    return Number.isFinite(n) ? n : 0;
   } catch {
-    return {};
+    return 0;
   }
 }
 
-export function writeLocalTourSeenPages(map: Record<string, number>): void {
+export function writeLocalWalkthroughVersion(version: number): void {
   try {
-    localStorage.setItem(TOUR_STORAGE_KEY, JSON.stringify(map));
+    localStorage.setItem(WALKTHROUGH_STORAGE_KEY, String(version));
   } catch {
     // Ignore storage errors gracefully
   }
 }
 
-export function clearLocalTourSeenPages(): void {
+export function clearLocalWalkthroughVersion(): void {
   try {
-    localStorage.removeItem(TOUR_STORAGE_KEY);
+    localStorage.removeItem(WALKTHROUGH_STORAGE_KEY);
   } catch {
     // Ignore storage errors gracefully
   }
 }
 
-function measureVisibleTarget(targetId: string): { el: HTMLElement; rect: RectBox } | null {
+// Keep legacy exports referenced gracefully if imported anywhere
+export const clearLocalTourSeenPages = clearLocalWalkthroughVersion;
+
+function queryVisibleTarget(targetId: string): { el: HTMLElement; rect: RectBox } | null {
   const nodes = document.querySelectorAll<HTMLElement>(`[data-tour="${targetId}"]`);
   for (const el of nodes) {
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') continue;
     const r = el.getBoundingClientRect();
     if (r.width > 0 && r.height > 0) {
       return {
@@ -228,6 +176,23 @@ function measureVisibleTarget(targetId: string): { el: HTMLElement; rect: RectBo
         },
       };
     }
+  }
+  return null;
+}
+
+function findStepTarget(step: WalkthroughStep): { el: HTMLElement; rect: RectBox } | null {
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+  const candidates = [
+    isMobile ? step.mobileTarget : step.desktopTarget,
+    step.target,
+    step.fallbackTarget,
+    step.mobileTarget,
+    step.desktopTarget,
+  ].filter((x): x is string => Boolean(x));
+
+  for (const id of new Set(candidates)) {
+    const found = queryVisibleTarget(id);
+    if (found) return found;
   }
   return null;
 }
@@ -266,8 +231,8 @@ function computeTooltipLayout(
     else if (spaceLeft >= tooltipWidth + gap + margin) placement = 'left';
     else placement = spaceBottom >= spaceTop ? 'bottom' : 'top';
   } else {
-    // On narrow phones prefer vertical stacking so the card stays wide and readable
-    placement = spaceBottom >= tooltipHeight + gap + margin || spaceBottom >= spaceTop ? 'bottom' : 'top';
+    placement =
+      spaceBottom >= tooltipHeight + gap + margin || spaceBottom >= spaceTop ? 'bottom' : 'top';
   }
 
   let left = Math.max(margin, Math.min(vw - tooltipWidth - margin, cx - tooltipWidth / 2));
@@ -283,7 +248,6 @@ function computeTooltipLayout(
     left = Math.max(margin, target.left - pad - gap - tooltipWidth);
   }
 
-  // Clamp arrow endpoints directly from callout card edge → target edge
   let arrowX1 = cx;
   let arrowY1 = top;
   let arrowX2 = cx;
@@ -315,143 +279,169 @@ function computeTooltipLayout(
 }
 
 export function PagePointerTour({
-  section,
-  blocked = false,
-  profileTourSeenPages,
+  open,
+  currentSection,
+  onNavigate,
   contextData,
-  onMarkPageSeen,
+  onFinish,
 }: {
-  section: NavSection;
-  blocked?: boolean;
-  profileTourSeenPages?: Record<string, number>;
+  open: boolean;
+  currentSection: NavSection;
+  onNavigate: (next: NavSection) => void;
   contextData: TourContextData;
-  onMarkPageSeen: (pageId: NavSection, version: number) => void;
+  onFinish: (version: number) => void;
 }) {
-  const [localSeen, setLocalSeen] = useState<Record<string, number>>(() => readLocalTourSeenPages());
-  const [activePage, setActivePage] = useState<NavSection | null>(null);
-  const [availableSteps, setAvailableSteps] = useState<TourStep[]>([]);
+  const steps = useMemo(() => buildWalkthroughSteps(contextData), [contextData.companionName]);
   const [stepIdx, setStepIdx] = useState(0);
+  const [direction, setDirection] = useState<1 | -1>(1);
   const [targetRect, setTargetRect] = useState<RectBox | null>(null);
   const [viewport, setViewport] = useState(() => ({
     vw: typeof window !== 'undefined' ? window.innerWidth : 1280,
     vh: typeof window !== 'undefined' ? window.innerHeight : 800,
   }));
   const tooltipRef = useRef<HTMLDivElement | null>(null);
-  const [tooltipSize, setTooltipSize] = useState({ w: 296, h: 118 });
-  const scrolledStepRef = useRef<string>('');
+  const [tooltipSize, setTooltipSize] = useState({ w: 304, h: 124 });
+  const scrolledRef = useRef<string>('');
+  const sentinelPushedRef = useRef(false);
 
-  // Merge localStorage + Firestore versions so everyone gets version 2 automatically on first visit
-  const seenVersionForSection = useMemo(() => {
-    const localV = localSeen[section] ?? 0;
-    const remoteV = profileTourSeenPages?.[section] ?? 0;
-    return Math.max(localV, remoteV);
-  }, [localSeen, profileTourSeenPages, section]);
+  const currentStep = open ? steps[stepIdx] || null : null;
 
-  // Keep local state synced when Settings clears tourSeenPages for replay
+  const completeWalkthrough = useCallback(() => {
+    writeLocalWalkthroughVersion(CURRENT_TOUR_VERSION);
+    setStepIdx(0);
+    setTargetRect(null);
+    onNavigate('home');
+    onFinish(CURRENT_TOUR_VERSION);
+  }, [onFinish, onNavigate]);
+
+  // Reset to step 0 when walkthrough opens
   useEffect(() => {
-    if (profileTourSeenPages && Object.keys(profileTourSeenPages).length === 0) {
-      const freshLocal = readLocalTourSeenPages();
-      if (Object.keys(freshLocal).length === 0) {
-        setLocalSeen({});
-      }
-    }
-  }, [profileTourSeenPages]);
-
-  const finishPage = useCallback(
-    (pageId: NavSection) => {
-      const nextMap = { ...readLocalTourSeenPages(), [pageId]: CURRENT_TOUR_VERSION };
-      writeLocalTourSeenPages(nextMap);
-      setLocalSeen(nextMap);
-      setActivePage(null);
-      setAvailableSteps([]);
-      setTargetRect(null);
-      onMarkPageSeen(pageId, CURRENT_TOUR_VERSION);
-    },
-    [onMarkPageSeen],
-  );
-
-  // Trigger tour for the current page after layout settles (~300ms)
-  useEffect(() => {
-    if (blocked || !SUPPORTED_TOUR_PAGES.has(section)) {
-      setActivePage(null);
-      setTargetRect(null);
-      return;
-    }
-
-    if (seenVersionForSection >= CURRENT_TOUR_VERSION) {
-      setActivePage(null);
-      setTargetRect(null);
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      const rawSteps = buildPageSteps(section, contextData).filter(
-        (step) => !step.skipWhen || !step.skipWhen(contextData),
-      );
-      const present = rawSteps.filter((step) => Boolean(measureVisibleTarget(step.target)));
-      if (present.length === 0) {
-        return;
-      }
-      scrolledStepRef.current = '';
-      setAvailableSteps(present);
+    if (open) {
       setStepIdx(0);
-      setActivePage(section);
-    }, 300);
-
-    return () => window.clearTimeout(timer);
+      setDirection(1);
+      scrolledRef.current = '';
+      if (currentSection !== steps[0].section) {
+        onNavigate(steps[0].section);
+      }
+    } else {
+      setTargetRect(null);
+      sentinelPushedRef.current = false;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [section, blocked, seenVersionForSection]);
+  }, [open]);
 
-  const currentStep = activePage === section ? availableSteps[stepIdx] || null : null;
-
-  const updateMeasurement = useCallback(
-    (allowScroll: boolean) => {
-      if (!currentStep) {
-        setTargetRect(null);
-        return;
-      }
-      const found = measureVisibleTarget(currentStep.target);
-      if (!found) {
-        setTargetRect(null);
-        return;
-      }
-      const { el, rect } = found;
-      setViewport({ vw: window.innerWidth, vh: window.innerHeight });
-      const offscreen = rect.top < 64 || rect.bottom > window.innerHeight - 80;
-      if (allowScroll && offscreen && scrolledStepRef.current !== currentStep.id) {
-        scrolledStepRef.current = currentStep.id;
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        window.setTimeout(() => {
-          const updated = measureVisibleTarget(currentStep.target);
-          if (updated) setTargetRect(updated.rect);
-        }, 360);
-        return;
-      }
-      setTargetRect(rect);
-    },
-    [currentStep],
-  );
-
+  // Intercept Android Back button while walkthrough is active
   useEffect(() => {
-    if (!currentStep) return;
-    updateMeasurement(true);
+    if (!open || typeof window === 'undefined') return;
+    if (!sentinelPushedRef.current) {
+      window.history.pushState({ ...(window.history.state || {}), __theBookWalkthrough: true }, '');
+      sentinelPushedRef.current = true;
+    }
 
-    const onChange = () => updateMeasurement(false);
-    window.addEventListener('resize', onChange);
-    window.addEventListener('orientationchange', onChange);
-    window.addEventListener('scroll', onChange, true);
+    const onPopState = () => {
+      if (stepIdx > 0) {
+        setDirection(-1);
+        setStepIdx((i) => Math.max(0, i - 1));
+        window.history.pushState({ ...(window.history.state || {}), __theBookWalkthrough: true }, '');
+      } else {
+        completeWalkthrough();
+      }
+    };
 
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onChange) : null;
-    const found = measureVisibleTarget(currentStep.target);
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [open, stepIdx, completeWalkthrough]);
+
+  // Auto-navigate to the active step's section and poll up to 1.5s for its real DOM element
+  useEffect(() => {
+    if (!open || !currentStep) return;
+
+    if (currentSection !== currentStep.section) {
+      onNavigate(currentStep.section);
+    }
+
+    let cancelled = false;
+    let pollTimer: number | null = null;
+    let rafId: number | null = null;
+    let scrollTimer: number | null = null;
+    const startedAt = Date.now();
+    setTargetRect(null);
+
+    const resolveTarget = () => {
+      if (cancelled) return;
+      const found = findStepTarget(currentStep);
+      if (found) {
+        const { el, rect } = found;
+        setViewport({ vw: window.innerWidth, vh: window.innerHeight });
+        const offscreen = rect.top < 56 || rect.bottom > window.innerHeight - 64;
+        if (offscreen && scrolledRef.current !== currentStep.id) {
+          scrolledRef.current = currentStep.id;
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          scrollTimer = window.setTimeout(() => {
+            if (cancelled) return;
+            const settled = findStepTarget(currentStep);
+            if (settled) setTargetRect(settled.rect);
+          }, 320);
+        } else {
+          setTargetRect(rect);
+        }
+        return;
+      }
+
+      if (Date.now() - startedAt < 1500) {
+        pollTimer = window.setTimeout(() => {
+          rafId = window.requestAnimationFrame(resolveTarget);
+        }, 80);
+      } else {
+        // Never freeze mid-tour if a target is unavailable at this breakpoint/state
+        if (direction === 1) {
+          if (stepIdx >= steps.length - 1) completeWalkthrough();
+          else setStepIdx((i) => Math.min(steps.length - 1, i + 1));
+        } else if (stepIdx > 0) {
+          setStepIdx((i) => Math.max(0, i - 1));
+        }
+      }
+    };
+
+    // Wait ~260ms for AnimatePresence route transition + layout settle before first measurement
+    pollTimer = window.setTimeout(() => {
+      rafId = window.requestAnimationFrame(resolveTarget);
+    }, 260);
+
+    return () => {
+      cancelled = true;
+      if (pollTimer) window.clearTimeout(pollTimer);
+      if (scrollTimer) window.clearTimeout(scrollTimer);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, currentStep?.id, currentStep?.section]);
+
+  // Keep spotlight & arrow locked accurately during resize, orientation change, and scroll
+  useEffect(() => {
+    if (!open || !currentStep || !targetRect) return;
+
+    const remeasure = () => {
+      setViewport({ vw: window.innerWidth, vh: window.innerHeight });
+      const found = findStepTarget(currentStep);
+      if (found) setTargetRect(found.rect);
+    };
+
+    window.addEventListener('resize', remeasure);
+    window.addEventListener('orientationchange', remeasure);
+    window.addEventListener('scroll', remeasure, true);
+
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(remeasure) : null;
+    const found = findStepTarget(currentStep);
     if (ro && found) ro.observe(found.el);
 
     return () => {
-      window.removeEventListener('resize', onChange);
-      window.removeEventListener('orientationchange', onChange);
-      window.removeEventListener('scroll', onChange, true);
+      window.removeEventListener('resize', remeasure);
+      window.removeEventListener('orientationchange', remeasure);
+      window.removeEventListener('scroll', remeasure, true);
       ro?.disconnect();
     };
-  }, [currentStep, updateMeasurement]);
+  }, [open, currentStep, targetRect]);
 
   useLayoutEffect(() => {
     if (!tooltipRef.current) return;
@@ -461,11 +451,39 @@ export function PagePointerTour({
     }
   }, [currentStep?.id, viewport.vw, targetRect]);
 
-  if (!activePage || !currentStep || !targetRect || typeof document === 'undefined') return null;
+  if (!open || !currentStep || typeof document === 'undefined') return null;
 
-  const isLast = stepIdx >= availableSteps.length - 1;
-  const maxCardW = Math.min(312, viewport.vw - 24);
-  const effectiveW = Math.min(maxCardW, Math.max(240, tooltipSize.w));
+  const isFirst = stepIdx === 0;
+  const isLast = stepIdx >= steps.length - 1;
+
+  const handleNext = () => {
+    if (isLast) {
+      completeWalkthrough();
+    } else {
+      setDirection(1);
+      setStepIdx((i) => Math.min(steps.length - 1, i + 1));
+    }
+  };
+
+  const handleBack = () => {
+    if (isFirst) return;
+    setDirection(-1);
+    setStepIdx((i) => Math.max(0, i - 1));
+  };
+
+  // Show a soft subtle veil while transitioning to the next page so screen feels calm & continuous
+  if (!targetRect) {
+    return createPortal(
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 z-[88] bg-black/30 pointer-events-auto transition-opacity duration-150"
+      />,
+      document.body,
+    );
+  }
+
+  const maxCardW = Math.min(324, viewport.vw - 24);
+  const effectiveW = Math.min(maxCardW, Math.max(248, tooltipSize.w));
   const layout = computeTooltipLayout(targetRect, effectiveW, tooltipSize.h, viewport.vw, viewport.vh);
 
   const pad = 6;
@@ -476,39 +494,27 @@ export function PagePointerTour({
   const holeWidth = Math.max(0, holeRight - holeLeft);
   const holeHeight = Math.max(0, holeBottom - holeTop);
 
-  // Subtle curved SVG arrow path connecting callout card → target element
   const midX = (layout.arrowX1 + layout.arrowX2) / 2;
   const midY = (layout.arrowY1 + layout.arrowY2) / 2;
   const isVertical = layout.placement === 'bottom' || layout.placement === 'top';
   const ctrlX = isVertical ? midX + (layout.arrowX2 >= layout.arrowX1 ? -10 : 10) : midX;
   const ctrlY = isVertical ? midY : midY - 10;
 
-  const handleNext = () => {
-    if (isLast) {
-      finishPage(activePage);
-    } else {
-      setStepIdx((i) => Math.min(availableSteps.length - 1, i + 1));
-    }
-  };
-
   return createPortal(
     <AnimatePresence>
       <motion.div
-        key={`pointer-tour-${activePage}`}
+        key="thebook-walkthrough-root"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.18 }}
+        transition={{ duration: 0.16 }}
         className="fixed inset-0 z-[88] pointer-events-auto"
         role="dialog"
         aria-modal="false"
-        aria-label={`Guide for ${activePage}`}
+        aria-label={`TheBook walkthrough step ${stepIdx + 1} of ${steps.length}`}
       >
-        {/* 4-panel dim scrim leaving the real highlighted element crisp & uncovered */}
-        <div
-          className="fixed inset-x-0 top-0 bg-black/52 transition-all duration-200"
-          style={{ height: holeTop }}
-        />
+        {/* 4-panel spotlight scrim */}
+        <div className="fixed inset-x-0 top-0 bg-black/52 transition-all duration-200" style={{ height: holeTop }} />
         <div
           className="fixed left-0 bg-black/52 transition-all duration-200"
           style={{ top: holeTop, width: holeLeft, height: holeHeight }}
@@ -517,24 +523,16 @@ export function PagePointerTour({
           className="fixed right-0 bg-black/52 transition-all duration-200"
           style={{ top: holeTop, left: holeRight, height: holeHeight }}
         />
-        <div
-          className="fixed inset-x-0 bottom-0 bg-black/52 transition-all duration-200"
-          style={{ top: holeBottom }}
-        />
+        <div className="fixed inset-x-0 bottom-0 bg-black/52 transition-all duration-200" style={{ top: holeBottom }} />
 
-        {/* Crisp highlight frame around target */}
+        {/* Highlight ring */}
         <div
           aria-hidden="true"
           className="pointer-events-none fixed rounded-2xl border-2 border-[var(--accent-sage)] shadow-[0_0_0_4px_var(--accent-olive-soft)] transition-all duration-200"
-          style={{
-            top: holeTop,
-            left: holeLeft,
-            width: holeWidth,
-            height: holeHeight,
-          }}
+          style={{ top: holeTop, left: holeLeft, width: holeWidth, height: holeHeight }}
         />
 
-        {/* Theme-matched SVG arrow connecting callout card directly to target */}
+        {/* Curved theme-matched SVG arrow pointer */}
         <svg
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 h-full w-full"
@@ -549,7 +547,14 @@ export function PagePointerTour({
               refY="5"
               orient="auto"
             >
-              <path d="M1,1 L8,5 L1,9" fill="none" stroke="var(--accent-sage)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              <path
+                d="M1,1 L8,5 L1,9"
+                fill="none"
+                stroke="var(--accent-sage)"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
             </marker>
           </defs>
           <path
@@ -562,7 +567,7 @@ export function PagePointerTour({
           />
         </svg>
 
-        {/* Compact callout card: strictly 1 short line + OK + Skip */}
+        {/* Compact callout card */}
         <motion.div
           ref={tooltipRef}
           key={currentStep.id}
@@ -570,21 +575,17 @@ export function PagePointerTour({
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.96 }}
           transition={{ duration: 0.16 }}
-          style={{
-            top: layout.top,
-            left: layout.left,
-            width: maxCardW,
-          }}
+          style={{ top: layout.top, left: layout.left, width: maxCardW }}
           className="paper-card fixed z-[89] rounded-2xl p-4 shadow-2xl border border-[var(--border-strong)] space-y-3"
         >
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--accent-sage)] tabular-nums">
-                {currentStep.title} · {stepIdx + 1}/{availableSteps.length}
+                {currentStep.title} · {stepIdx + 1} / {steps.length}
               </span>
               <button
                 type="button"
-                onClick={() => finishPage(activePage)}
+                onClick={completeWalkthrough}
                 className="text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] px-1"
               >
                 Skip
@@ -596,22 +597,36 @@ export function PagePointerTour({
           </div>
 
           <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              disabled={isFirst}
+              onClick={handleBack}
+              className="min-h-[34px] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-soft)] px-3 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35"
+            >
+              Back
+            </button>
+
             <div className="flex items-center gap-1" aria-hidden="true">
-              {availableSteps.map((s, idx) => (
+              {steps.map((s, idx) => (
                 <span
                   key={s.id}
-                  className={`h-1.5 rounded-full transition-all ${
-                    idx === stepIdx ? 'w-4 bg-[var(--accent-sage)]' : 'w-1.5 bg-[var(--border-strong)]'
+                  className={`h-1 rounded-full transition-all ${
+                    idx === stepIdx
+                      ? 'w-3.5 bg-[var(--accent-sage)]'
+                      : idx < stepIdx
+                        ? 'w-1 bg-[var(--accent-sage)]/55'
+                        : 'w-1 bg-[var(--border-strong)]'
                   }`}
                 />
               ))}
             </div>
+
             <button
               type="button"
               onClick={handleNext}
               className="min-h-[34px] rounded-xl bg-[var(--accent-olive)] px-4 py-1 text-xs font-medium text-white dark:text-[#090909] hover:opacity-90"
             >
-              {isLast ? 'Done' : 'OK'}
+              {isLast ? 'Done' : 'Next'}
             </button>
           </div>
         </motion.div>

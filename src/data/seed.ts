@@ -26,6 +26,7 @@ export function createDefaultProfile(displayName = 'Sunshine', onboardingComplet
     checkInStyle: 'Soft & encouraging',
     preferredLanguage: 'English',
     tutorialVersionSeen: 0,
+    walkthroughVersionSeen: 0,
     tourSeenPages: {},
   };
 }

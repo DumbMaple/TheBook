@@ -167,6 +167,7 @@ export interface UserProfile {
   checkInStyle?: string;
   preferredLanguage?: string;
   tutorialVersionSeen?: number;
+  walkthroughVersionSeen?: number;
   tourSeenPages?: Record<string, number>;
 }
 

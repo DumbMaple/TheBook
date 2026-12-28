@@ -300,6 +300,8 @@ export function useBookStore() {
               checkInStyle: typeof d.checkInStyle === 'string' ? d.checkInStyle : undefined,
               preferredLanguage: typeof d.preferredLanguage === 'string' ? d.preferredLanguage : undefined,
               tutorialVersionSeen: typeof d.tutorialVersionSeen === 'number' ? d.tutorialVersionSeen : 0,
+              walkthroughVersionSeen:
+                typeof d.walkthroughVersionSeen === 'number' ? d.walkthroughVersionSeen : 0,
               tourSeenPages:
                 d.tourSeenPages && typeof d.tourSeenPages === 'object' && !Array.isArray(d.tourSeenPages)
                   ? Object.fromEntries(
@@ -819,9 +821,10 @@ export function useBookStore() {
       try {
         await updateDoc(doc(db, 'users', uid, 'profile', 'main'), cleanPatch);
       } catch (err) {
-        // Non-fatal if rules haven't been republished yet for newly added optional tourSeenPages field
-        if ('tourSeenPages' in patch && Object.keys(patch).length === 1) {
-          console.warn('[Firestore tourSeenPages sync deferred]', err instanceof Error ? err.message : String(err));
+        // Non-fatal if rules haven't been republished yet for newly added optional tour fields
+        const keys = Object.keys(patch);
+        if (keys.length > 0 && keys.every((k) => k === 'tourSeenPages' || k === 'walkthroughVersionSeen')) {
+          console.warn('[Firestore tour sync deferred]', err instanceof Error ? err.message : String(err));
           return;
         }
         handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/profile/main`);

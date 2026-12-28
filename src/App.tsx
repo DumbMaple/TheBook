@@ -41,9 +41,11 @@ import { TasksView } from './components/views/TasksView';
 import { DiaryView } from './components/views/DiaryView';
 import { FloatingCompanion } from './components/FloatingCompanion';
 import {
-  clearLocalTourSeenPages,
+  clearLocalWalkthroughVersion,
   CURRENT_TOUR_VERSION,
   PagePointerTour,
+  readLocalWalkthroughVersion,
+  writeLocalWalkthroughVersion,
 } from './components/PagePointerTour';
 import {
   InstallFirstPopup,
@@ -123,6 +125,8 @@ function BookAppShell() {
   const [installPopupDismissed, setInstallPopupDismissed] = useState<boolean>(() =>
     isInstallPopupDismissedToday(),
   );
+  const [walkthroughForcedOpen, setWalkthroughForcedOpen] = useState(false);
+  const [walkthroughDismissed, setWalkthroughDismissed] = useState(false);
   const [focusConnectionsToken, setFocusConnectionsToken] = useState(0);
 
   const syncOverlayFromHistory = useCallback((overlay: OverlayId | null) => {
@@ -398,7 +402,7 @@ function BookAppShell() {
         </div>
 
         {/* Navigation Links */}
-        <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-1">
+        <nav data-tour="nav-sidebar-links" className="flex-1 overflow-y-auto px-3 py-5 space-y-1">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = section === item.id;
@@ -486,6 +490,7 @@ function BookAppShell() {
           <div className={`flex items-center ${sidebarCollapsed ? 'flex-col gap-2' : 'justify-between'}`}>
             <button
               type="button"
+              data-tour="nav-theme-desktop"
               onClick={() =>
                 void store.updateProfile({
                   theme: store.profile.theme === 'dark' ? 'light' : 'dark',
@@ -533,6 +538,7 @@ function BookAppShell() {
           <div className="flex items-center gap-2 shrink-0 relative">
             <button
               type="button"
+              data-tour="nav-theme-mobile"
               onClick={() =>
                 void store.updateProfile({
                   theme: store.profile.theme === 'dark' ? 'light' : 'dark',
@@ -546,6 +552,7 @@ function BookAppShell() {
 
             <button
               type="button"
+              data-tour="nav-bell"
               onClick={handleToggleNotifications}
               aria-label="Open author's notes"
               className="relative flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-paper-soft)] hover:text-[var(--text-primary)]"
@@ -819,8 +826,10 @@ function BookAppShell() {
                   }}
                   focusConnectionsToken={focusConnectionsToken}
                   onReplayTutorial={() => {
-                    clearLocalTourSeenPages();
-                    void store.updateProfile({ tourSeenPages: {} });
+                    clearLocalWalkthroughVersion();
+                    setWalkthroughDismissed(false);
+                    setWalkthroughForcedOpen(true);
+                    void store.updateProfile({ walkthroughVersionSeen: 0 });
                     handleNavigate('home');
                   }}
                 />
@@ -864,6 +873,7 @@ function BookAppShell() {
 
         <button
           type="button"
+          data-tour="nav-more-mobile"
           onClick={handleToggleMore}
           aria-expanded={moreOpen}
           aria-label="More options"
@@ -1163,27 +1173,33 @@ function BookAppShell() {
         onClose={() => setInstallPopupDismissed(true)}
       />
 
-      {/* Real on-page spotlight + SVG arrow pointer tour (CURRENT_TOUR_VERSION = 2) */}
+      {/* Single continuous auto-navigating full-app walkthrough (CURRENT_TOUR_VERSION = 3) */}
       <PagePointerTour
-        section={section}
-        blocked={
-          showInstallFirstPopup ||
-          companionOpen ||
-          taskModalOpen ||
-          moreOpen ||
-          notifOpen ||
-          pendingDelete !== null
+        open={
+          !showInstallFirstPopup &&
+          !companionOpen &&
+          !taskModalOpen &&
+          !moreOpen &&
+          !notifOpen &&
+          pendingDelete === null &&
+          (walkthroughForcedOpen ||
+            (!walkthroughDismissed &&
+              (store.profile.walkthroughVersionSeen ?? 0) < CURRENT_TOUR_VERSION &&
+              readLocalWalkthroughVersion() < CURRENT_TOUR_VERSION))
         }
-        profileTourSeenPages={store.profile.tourSeenPages}
+        currentSection={section}
+        onNavigate={handleNavigate}
         contextData={{
           tasksCount: store.tasks.length,
           diaryCount: store.diaryEntries.length,
           habitsCount: store.habits.length,
           companionName: store.profile.companionName || 'Milo',
         }}
-        onMarkPageSeen={(pageId, version) => {
-          const next = { ...(store.profile.tourSeenPages || {}), [pageId]: version || CURRENT_TOUR_VERSION };
-          void store.updateProfile({ tourSeenPages: next });
+        onFinish={(version) => {
+          setWalkthroughForcedOpen(false);
+          setWalkthroughDismissed(true);
+          writeLocalWalkthroughVersion(version || CURRENT_TOUR_VERSION);
+          void store.updateProfile({ walkthroughVersionSeen: version || CURRENT_TOUR_VERSION });
         }}
       />
       </div>
