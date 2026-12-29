@@ -10,6 +10,7 @@ import { GoogleGenAI } from '@google/genai';
 import { mountIntegrationRoutes } from './server/integrations.ts';
 import { createSpotifyAccessService } from './server/spotifyAccess.ts';
 import { createPushNotificationService } from './server/pushNotifications.ts';
+import { normalizeDueTime } from './src/utils/time.ts';
 
 dotenv.config();
 
@@ -107,6 +108,7 @@ function getPersonaInstruction(name: string, onboarding?: CompanionOnboardingCon
 function buildContextSummary(payload: {
   userName?: string;
   today?: string;
+  localTime?: string;
   tasks?: ContextTask[];
   dailyIntention?: string;
   sharedDiaryEntry?: SharedDiarySnippet | null;
@@ -116,12 +118,20 @@ function buildContextSummary(payload: {
   const pending = tasks.filter((t) => !t.completed);
   const completed = tasks.filter((t) => t.completed);
   const today = payload.today || new Date().toISOString().slice(0, 10);
+  const localTime = normalizeDueTime(payload.localTime);
 
-  const formatTask = (t: ContextTask) =>
-    `- [${t.id ? String(t.id).slice(0, 60) : 'task'}] ${String(t.title || '').slice(0, 90)}${t.dueDate ? ` (due ${String(t.dueDate).slice(0, 20)})` : ''}`;
+  const formatTask = (t: ContextTask) => {
+    const dueTime = normalizeDueTime(t.dueTime);
+    const duePart = t.dueDate
+      ? ` (due ${String(t.dueDate).slice(0, 20)}${dueTime ? ` at ${dueTime}` : ''})`
+      : dueTime
+        ? ` (at ${dueTime})`
+        : '';
+    return `- [${t.id ? String(t.id).slice(0, 60) : 'task'}] ${String(t.title || '').slice(0, 90)}${duePart}`;
+  };
 
   const lines: string[] = [
-    `Today: ${today}${payload.userName ? ` | User: ${payload.userName}` : ''}`,
+    `Today: ${today}${localTime ? ` | Local time: ${localTime}` : ''}${payload.userName ? ` | User: ${payload.userName}` : ''}`,
     `Tasks: ${completed.length} done, ${pending.length} pending.`,
     ...pending.slice(0, 15).map(formatTask),
   ];
@@ -137,6 +147,59 @@ function buildContextSummary(payload: {
     );
   }
   return lines.filter(Boolean).join('\n');
+}
+
+function normalizeSuggestedTasks(
+  rawTasks: unknown,
+  defaultDate: string,
+): Array<{
+  title: string;
+  dueDate: string;
+  dueTime: string;
+  priority: 'low' | 'medium' | 'high';
+  category: string;
+}> {
+  if (!Array.isArray(rawTasks)) return [];
+  return rawTasks
+    .slice(0, 5)
+    .map((st: unknown) => {
+      const r = isRecord(st) ? st : {};
+      const title = String(r.title || '').trim().slice(0, 160);
+      const rawDate = typeof r.dueDate === 'string' ? r.dueDate.trim().slice(0, 20) : '';
+      const validDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : '';
+      const dueTime = normalizeDueTime(typeof r.dueTime === 'string' ? r.dueTime : '');
+      const dueDate = validDate || (dueTime ? defaultDate : '');
+      const priority: 'low' | 'medium' | 'high' =
+        r.priority === 'high' || r.priority === 'low' ? r.priority : 'medium';
+      const category = String(r.category || 'Personal').trim().slice(0, 40) || 'Personal';
+      return { title, dueDate, dueTime, priority, category };
+    })
+    .filter((t) => Boolean(t.title));
+}
+
+function extractJsonArrayAfterMarker(metaRaw: string, marker: string, otherMarker: string): unknown[] {
+  const start = metaRaw.indexOf(marker);
+  if (start === -1) return [];
+  let slice = metaRaw.slice(start + marker.length).trim();
+  const nextOther = slice.indexOf(otherMarker);
+  if (nextOther !== -1) slice = slice.slice(0, nextOther).trim();
+  slice = slice.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/, '').trim();
+  try {
+    const parsed = JSON.parse(slice);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    const arrStart = slice.indexOf('[');
+    const arrEnd = slice.lastIndexOf(']');
+    if (arrStart !== -1 && arrEnd > arrStart) {
+      try {
+        const parsed = JSON.parse(slice.slice(arrStart, arrEnd + 1));
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -374,9 +437,15 @@ app.post('/api/companion/chat', aiLimiter, requireVerifiedFirebaseAuth, async (r
       if (!t.completed && t.id) validTaskIds.set(String(t.id), String(t.title || ''));
     }
 
+    const todayStr = typeof body.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.today)
+      ? body.today
+      : new Date().toISOString().slice(0, 10);
+    const localTimeStr = typeof body.localTime === 'string' ? body.localTime.slice(0, 10) : undefined;
+
     const contextSummary = buildContextSummary({
       userName: typeof body.userName === 'string' ? body.userName.slice(0, 60) : undefined,
-      today: typeof body.today === 'string' ? body.today.slice(0, 20) : undefined,
+      today: todayStr,
+      localTime: localTimeStr,
       tasks: contextTasks,
       connectedContext: typeof body.connectedContext === 'string' ? body.connectedContext.slice(0, 700) : undefined,
       sharedDiaryEntry: isRecord(body.sharedDiaryEntry) && typeof body.sharedDiaryEntry.body === 'string'
@@ -395,7 +464,8 @@ Context:
 ${contextSummary}
 
 Task rules:
-- If the user asks to add/plan tasks, put them in "suggestedTasks" (user taps Add).
+- If the user asks to add/plan/schedule tasks, put them in "suggestedTasks" (user taps Add).
+- Always include "dueDate" ("YYYY-MM-DD", default to ${todayStr} if a time is given without a date) and "dueTime" (24-hour "HH:MM", e.g., "7pm" -> "19:00", "9:30 am" -> "09:30", or "" if no time mentioned).
 - If the user says they finished a pending task listed above with [id], put {"taskId":"<exact id>","title":"<title>"} in "suggestedCompletions" (user taps Mark done). NEVER invent task IDs or claim you updated tasks automatically.
 Respond in JSON.`;
 
@@ -409,7 +479,7 @@ Respond in JSON.`;
       system_instruction: systemInstruction,
       input: fullPrompt,
       store: false,
-      generation_config: { thinking_level: 'minimal', max_output_tokens: 260 },
+      generation_config: { thinking_level: 'minimal', max_output_tokens: 380 },
       response_format: {
         type: 'text',
         mime_type: 'application/json',
@@ -424,6 +494,7 @@ Respond in JSON.`;
                 properties: {
                   title: { type: 'string' },
                   dueDate: { type: 'string' },
+                  dueTime: { type: 'string' },
                   priority: { type: 'string', enum: ['low', 'medium', 'high'] },
                   category: { type: 'string' },
                 },
@@ -454,12 +525,7 @@ Respond in JSON.`;
 
     const parsed = JSON.parse(raw) as {
       reply?: string;
-      suggestedTasks?: Array<{
-        title: string;
-        dueDate?: string;
-        priority?: 'low' | 'medium' | 'high';
-        category?: string;
-      }>;
+      suggestedTasks?: unknown[];
       suggestedCompletions?: Array<{ taskId?: string; title?: string }>;
     };
 
@@ -475,7 +541,7 @@ Respond in JSON.`;
 
     res.json({
       reply: parsed.reply || 'Here with you — one gentle step at a time.',
-      suggestedTasks: Array.isArray(parsed.suggestedTasks) ? parsed.suggestedTasks.slice(0, 5) : [],
+      suggestedTasks: normalizeSuggestedTasks(parsed.suggestedTasks, todayStr),
       suggestedCompletions,
       timing: { totalMs: durMs },
     });
@@ -520,9 +586,15 @@ app.post('/api/companion/chat/stream', aiLimiter, requireVerifiedFirebaseAuth, a
     if (!t.completed && t.id) validTaskIds.set(String(t.id), String(t.title || ''));
   }
 
+  const todayStr = typeof body.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.today)
+    ? body.today
+    : new Date().toISOString().slice(0, 10);
+  const localTimeStr = typeof body.localTime === 'string' ? body.localTime.slice(0, 10) : undefined;
+
   const contextSummary = buildContextSummary({
     userName: typeof body.userName === 'string' ? body.userName.slice(0, 60) : undefined,
-    today: typeof body.today === 'string' ? body.today.slice(0, 20) : undefined,
+    today: todayStr,
+    localTime: localTimeStr,
     tasks: contextTasks,
     connectedContext: typeof body.connectedContext === 'string' ? body.connectedContext.slice(0, 700) : undefined,
     sharedDiaryEntry: isRecord(body.sharedDiaryEntry) && typeof body.sharedDiaryEntry.body === 'string'
@@ -543,7 +615,7 @@ Context:
 ${contextSummary}
 
 Output format: Write your short, warm reply (1–3 cozy lines) in plain text first.
-- ONLY if the user asks to add/plan tasks, append a line starting with ${TASKS_MARKER} followed by JSON array: [{"title":"...","priority":"low|medium|high","category":"Personal","dueDate":"YYYY-MM-DD"}].
+- ONLY if the user asks to add/plan/schedule tasks, append a line starting with ${TASKS_MARKER} followed by JSON array: [{"title":"...","priority":"low|medium|high","category":"Personal","dueDate":"YYYY-MM-DD","dueTime":"HH:MM"}]. Always set dueTime in 24-hour "HH:MM" format when a time is mentioned (e.g., "7pm" -> "19:00", "9:30 am" -> "09:30", or "" if none) and default dueDate to ${todayStr} when a time is given without a date.
 - ONLY if the user says they finished a pending task listed above with [id], append a line starting with ${DONE_MARKER} followed by JSON array: [{"taskId":"<exact id>","title":"<title>"}].
 Never invent task IDs or claim changes happened automatically.`;
 
@@ -580,7 +652,7 @@ Never invent task IDs or claim changes happened automatically.`;
       input: fullPrompt,
       store: false,
       stream: true,
-      generation_config: { thinking_level: 'minimal', max_output_tokens: 260 },
+      generation_config: { thinking_level: 'minimal', max_output_tokens: 380 },
     });
 
     for await (const ev of stream) {
@@ -629,44 +701,20 @@ Never invent task IDs or claim changes happened automatically.`;
 
     let suggestedTasks: Array<{
       title: string;
-      dueDate?: string;
+      dueDate: string;
+      dueTime: string;
       priority: 'low' | 'medium' | 'high';
       category: string;
     }> = [];
     let suggestedCompletions: Array<{ taskId: string; title: string }> = [];
 
     if (inMeta && metaRaw.trim()) {
-      const parseMarkerArray = (marker: string): unknown[] => {
-        const start = metaRaw.indexOf(marker);
-        if (start === -1) return [];
-        let slice = metaRaw.slice(start + marker.length).trim();
-        const nextOther = marker === TASKS_MARKER ? slice.indexOf(DONE_MARKER) : slice.indexOf(TASKS_MARKER);
-        if (nextOther !== -1) slice = slice.slice(0, nextOther).trim();
-        slice = slice.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
-        try {
-          const parsed = JSON.parse(slice);
-          return Array.isArray(parsed) ? parsed : [];
-        } catch {
-          return [];
-        }
-      };
+      suggestedTasks = normalizeSuggestedTasks(
+        extractJsonArrayAfterMarker(metaRaw, TASKS_MARKER, DONE_MARKER),
+        todayStr,
+      );
 
-      suggestedTasks = parseMarkerArray(TASKS_MARKER)
-        .slice(0, 5)
-        .map((st: unknown) => {
-          const r = isRecord(st) ? st : {};
-          const priority: 'low' | 'medium' | 'high' =
-            r.priority === 'high' || r.priority === 'low' ? r.priority : 'medium';
-          return {
-            title: String(r.title || '').trim().slice(0, 160),
-            dueDate: typeof r.dueDate === 'string' ? r.dueDate.slice(0, 20) : '',
-            priority,
-            category: String(r.category || 'Personal').trim().slice(0, 40) || 'Personal',
-          };
-        })
-        .filter((t) => Boolean(t.title));
-
-      suggestedCompletions = parseMarkerArray(DONE_MARKER)
+      suggestedCompletions = extractJsonArrayAfterMarker(metaRaw, DONE_MARKER, TASKS_MARKER)
         .map((sc: unknown) => (isRecord(sc) ? sc : {}))
         .filter((sc) => typeof sc.taskId === 'string' && validTaskIds.has(sc.taskId))
         .slice(0, 5)
@@ -790,9 +838,15 @@ app.post(
         if (!t.completed && t.id) validTaskIds.set(String(t.id), String(t.title || ''));
       }
 
+      const todayStr = typeof body.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.today)
+        ? body.today
+        : new Date().toISOString().slice(0, 10);
+      const localTimeStr = typeof body.localTime === 'string' ? body.localTime.slice(0, 10) : undefined;
+
       const contextSummary = buildContextSummary({
         userName: typeof body.userName === 'string' ? body.userName.slice(0, 60) : undefined,
-        today: typeof body.today === 'string' ? body.today.slice(0, 20) : undefined,
+        today: todayStr,
+        localTime: localTimeStr,
         tasks: contextTasks,
         connectedContext: typeof body.connectedContext === 'string' ? body.connectedContext.slice(0, 500) : undefined,
       });
@@ -802,7 +856,7 @@ The user just sent you a voice note! Listen closely to their words and tone, the
 Context:
 ${contextSummary}
 Task rules:
-- If they ask to create tasks, add them to "suggestedTasks".
+- If they ask to create/schedule tasks, add them to "suggestedTasks" with "dueDate" ("YYYY-MM-DD", default to ${todayStr} if a time is mentioned without a date) and "dueTime" (24-hour "HH:MM", e.g., "7pm" -> "19:00", "9:30 am" -> "09:30", or "" if none).
 - If they mention finishing a pending task listed above with [id], add {"taskId":"<exact id>","title":"<title>"} to "suggestedCompletions". Never invent task IDs.
 Respond in JSON.`;
 
@@ -815,7 +869,7 @@ Respond in JSON.`;
           { type: 'audio', data: audioBase64, mime_type: rawMime },
         ],
         store: false,
-        generation_config: { thinking_level: 'minimal', max_output_tokens: 260 },
+        generation_config: { thinking_level: 'minimal', max_output_tokens: 380 },
         response_format: {
           type: 'text',
           mime_type: 'application/json',
@@ -830,6 +884,7 @@ Respond in JSON.`;
                   properties: {
                     title: { type: 'string' },
                     dueDate: { type: 'string' },
+                    dueTime: { type: 'string' },
                     priority: { type: 'string', enum: ['low', 'medium', 'high'] },
                     category: { type: 'string' },
                   },
@@ -860,12 +915,7 @@ Respond in JSON.`;
 
       const parsed = JSON.parse(raw) as {
         reply?: string;
-        suggestedTasks?: Array<{
-          title: string;
-          dueDate?: string;
-          priority?: 'low' | 'medium' | 'high';
-          category?: string;
-        }>;
+        suggestedTasks?: unknown[];
         suggestedCompletions?: Array<{ taskId?: string; title?: string }>;
       };
 
@@ -881,7 +931,7 @@ Respond in JSON.`;
 
       res.json({
         reply: parsed.reply || 'I heard you — right here with you.',
-        suggestedTasks: Array.isArray(parsed.suggestedTasks) ? parsed.suggestedTasks.slice(0, 5) : [],
+        suggestedTasks: normalizeSuggestedTasks(parsed.suggestedTasks, todayStr),
         suggestedCompletions,
         timing: { totalMs: durMs },
       });

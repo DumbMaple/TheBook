@@ -21,7 +21,8 @@ import type {
   UserProfile,
 } from '../types';
 import type { TaskFormPayload } from './TaskModal';
-import { todayISO } from '../utils/planner';
+import { formatShortDate, todayISO } from '../utils/planner';
+import { format12HourLabel, normalizeDueTime } from '../utils/time';
 import { MiloAvatar, readMiloAvatar, saveMiloAvatar } from './MiloAvatar';
 import { VoiceRecorder, type RecordedAudio } from './VoiceRecorder';
 import { getAuthHeaders } from '../lib/firebase';
@@ -156,12 +157,16 @@ export function FloatingCompanion({
     preferredLanguage: profile.preferredLanguage,
   };
 
+  const nowLocal = new Date();
+  const localTime = `${String(nowLocal.getHours()).padStart(2, '0')}:${String(nowLocal.getMinutes()).padStart(2, '0')}`;
+
   const compactTasks = tasks.slice(0, 25).map((t) => ({
     id: t.id,
     title: t.title,
     completed: t.completed,
     priority: t.priority,
     dueDate: t.dueDate,
+    dueTime: t.dueTime,
     category: t.category,
   }));
 
@@ -230,6 +235,7 @@ export function FloatingCompanion({
           onboarding: onboardingCtx,
           userName: profile.displayName,
           today: todayISO(),
+          localTime,
           tasks: compactTasks,
           connectedContext,
         }),
@@ -254,7 +260,11 @@ export function FloatingCompanion({
         role: 'assistant',
         text: (parsed.data.reply || 'I heard you — right here with you.').trim(),
         createdAt: new Date().toISOString(),
-        suggestedTasks: (parsed.data.suggestedTasks || []).map((st) => ({ ...st, status: 'pending' })),
+        suggestedTasks: (parsed.data.suggestedTasks || []).map((st) => ({
+          ...st,
+          dueTime: normalizeDueTime(st.dueTime),
+          status: 'pending',
+        })),
         suggestedCompletions: (parsed.data.suggestedCompletions || []).map((sc) => ({
           ...sc,
           status: 'pending',
@@ -306,6 +316,7 @@ export function FloatingCompanion({
       rememberChats,
       userName: profile.displayName,
       today: todayISO(),
+      localTime,
       tasks: compactTasks,
       connectedContext,
       sharedDiaryEntry: sharedDiaryEntry
@@ -362,7 +373,11 @@ export function FloatingCompanion({
                 finalReply += ev.text;
                 setStreamingText(finalReply);
               } else if (ev.type === 'tasks') {
-                finalTasks = (ev.suggestedTasks || []).map((st) => ({ ...st, status: 'pending' }));
+                finalTasks = (ev.suggestedTasks || []).map((st) => ({
+                  ...st,
+                  dueTime: normalizeDueTime(st.dueTime),
+                  status: 'pending',
+                }));
                 finalCompletions = (ev.suggestedCompletions || []).map((sc) => ({
                   ...sc,
                   status: 'pending',
@@ -395,7 +410,11 @@ export function FloatingCompanion({
         }
         if (!res.ok) throw new Error(parsed.data.error || `Could not reach ${companionName}.`);
         finalReply = parsed.data.reply || '';
-        finalTasks = (parsed.data.suggestedTasks || []).map((st) => ({ ...st, status: 'pending' }));
+        finalTasks = (parsed.data.suggestedTasks || []).map((st) => ({
+          ...st,
+          dueTime: normalizeDueTime(st.dueTime),
+          status: 'pending',
+        }));
         finalCompletions = (parsed.data.suggestedCompletions || []).map((sc) => ({
           ...sc,
           status: 'pending',
@@ -564,40 +583,57 @@ export function FloatingCompanion({
                       {/* Suggested tasks to add */}
                       {msg.suggestedTasks && msg.suggestedTasks.length > 0 && (
                         <div className="mt-2 w-full max-w-[90%] space-y-1.5">
-                          {msg.suggestedTasks.map((st, idx) => (
-                            <div
-                              key={`${msg.id}-t-${idx}`}
-                              className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-solid)] px-3 py-2 text-xs"
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className={`h-2 w-2 rounded-full shrink-0 ${PRIORITY_DOT[st.priority]}`} />
-                                <span className="truncate text-[var(--text-primary)]">{st.title}</span>
+                          {msg.suggestedTasks.map((st, idx) => {
+                            const cleanTime = normalizeDueTime(st.dueTime);
+                            const dateLabel = st.dueDate
+                              ? st.dueDate === todayISO()
+                                ? 'Today'
+                                : formatShortDate(st.dueDate)
+                              : '';
+                            const timeLabel = cleanTime ? format12HourLabel(cleanTime, '') : '';
+                            const metaLabel = [dateLabel, timeLabel].filter(Boolean).join(' · ');
+                            return (
+                              <div
+                                key={`${msg.id}-t-${idx}`}
+                                className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-paper-solid)] px-3 py-2 text-xs"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className={`h-2 w-2 rounded-full shrink-0 ${PRIORITY_DOT[st.priority]}`} />
+                                  <div className="min-w-0">
+                                    <p className="truncate text-[var(--text-primary)] font-medium">{st.title}</p>
+                                    {metaLabel && (
+                                      <p className="font-mono text-[10.5px] text-[var(--text-muted)] tabular-nums">
+                                        {metaLabel}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                                {st.status === 'added' ? (
+                                  <span className="font-mono text-[11px] text-[var(--accent-sage)] shrink-0">Added</span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onConfirmAddTask({
+                                        title: st.title,
+                                        notes: '',
+                                        priority: st.priority,
+                                        category: st.category || 'Personal',
+                                        dueDate: st.dueDate || todayISO(),
+                                        dueTime: cleanTime,
+                                        recurring: 'none',
+                                      });
+                                      onUpdateSuggestedStatus(msg.id, idx, 'added');
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-olive-soft)] px-2.5 py-1 font-medium text-[var(--accent-sage)] shrink-0"
+                                  >
+                                    <Plus className="h-3 w-3" />
+                                    Add
+                                  </button>
+                                )}
                               </div>
-                              {st.status === 'added' ? (
-                                <span className="font-mono text-[11px] text-[var(--accent-sage)] shrink-0">Added</span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    onConfirmAddTask({
-                                      title: st.title,
-                                      notes: '',
-                                      priority: st.priority,
-                                      category: st.category || 'Personal',
-                                      dueDate: st.dueDate || todayISO(),
-                                      dueTime: '',
-                                      recurring: 'none',
-                                    });
-                                    onUpdateSuggestedStatus(msg.id, idx, 'added');
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-olive-soft)] px-2.5 py-1 font-medium text-[var(--accent-sage)] shrink-0"
-                                >
-                                  <Plus className="h-3 w-3" />
-                                  Add
-                                </button>
-                              )}
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
 
