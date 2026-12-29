@@ -464,7 +464,7 @@ Context:
 ${contextSummary}
 
 Task rules:
-- If the user asks to add/plan/schedule tasks, put them in "suggestedTasks" (user taps Add).
+- If the user asks to add/plan/schedule tasks, put them in "suggestedTasks" and warmly tell them to tap "Add" below to save it. NEVER claim you already added it yourself.
 - Always include "dueDate" ("YYYY-MM-DD", default to ${todayStr} if a time is given without a date) and "dueTime" (24-hour "HH:MM", e.g., "7pm" -> "19:00", "9:30 am" -> "09:30", or "" if no time mentioned).
 - If the user says they finished a pending task listed above with [id], put {"taskId":"<exact id>","title":"<title>"} in "suggestedCompletions" (user taps Mark done). NEVER invent task IDs or claim you updated tasks automatically.
 Respond in JSON.`;
@@ -615,7 +615,7 @@ Context:
 ${contextSummary}
 
 Output format: Write your short, warm reply (1–3 cozy lines) in plain text first.
-- ONLY if the user asks to add/plan/schedule tasks, append a line starting with ${TASKS_MARKER} followed by JSON array: [{"title":"...","priority":"low|medium|high","category":"Personal","dueDate":"YYYY-MM-DD","dueTime":"HH:MM"}]. Always set dueTime in 24-hour "HH:MM" format when a time is mentioned (e.g., "7pm" -> "19:00", "9:30 am" -> "09:30", or "" if none) and default dueDate to ${todayStr} when a time is given without a date.
+- ONLY if the user asks to add/plan/schedule tasks, tell them to tap "Add" below (NEVER claim you already added it yourself), and append a line starting with ${TASKS_MARKER} followed by JSON array: [{"title":"...","priority":"low|medium|high","category":"Personal","dueDate":"YYYY-MM-DD","dueTime":"HH:MM"}]. Always set dueTime in 24-hour "HH:MM" format when a time is mentioned (e.g., "7pm" -> "19:00", "9:30 am" -> "09:30", or "" if none) and default dueDate to ${todayStr} when a time is given without a date.
 - ONLY if the user says they finished a pending task listed above with [id], append a line starting with ${DONE_MARKER} followed by JSON array: [{"taskId":"<exact id>","title":"<title>"}].
 Never invent task IDs or claim changes happened automatically.`;
 

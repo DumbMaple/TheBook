@@ -150,6 +150,21 @@ export function useBookStore() {
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'default',
   );
   const lastFiredRef = useRef<Set<string>>(new Set());
+  const companionMetaRef = useRef<
+    Map<
+      string,
+      Pick<
+        CompanionMessage,
+        | 'suggestedTasks'
+        | 'suggestedCompletions'
+        | 'sharedDiaryTitle'
+        | 'audioUrl'
+        | 'audioDurationSec'
+        | 'isVoiceNote'
+        | 'createdAt'
+      >
+    >
+  >(new Map());
 
   const clearFeedback = useCallback(() => {
     setAuthError('');
@@ -429,19 +444,47 @@ export function useBookStore() {
     const msgPath = `users/${uid}/companionMessages`;
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'users', uid, 'companionMessages'), where('ownerId', '==', uid), limit(60)),
+        query(collection(db, 'users', uid, 'companionMessages'), where('ownerId', '==', uid), limit(200)),
         (snap) => {
+          const seenIds = new Set<string>();
           const items: CompanionMessage[] = snap.docs.map((d) => {
+            seenIds.add(d.id);
             const data = d.data();
+            const meta = companionMetaRef.current.get(d.id);
+            const resolvedCreatedAt =
+              data.createdAt instanceof Timestamp
+                ? data.createdAt.toDate().toISOString()
+                : typeof data.createdAt === 'string'
+                  ? data.createdAt
+                  : meta?.createdAt || new Date().toISOString();
             return {
               id: d.id,
               role: data.role === 'assistant' ? 'assistant' : 'user',
               text: String(data.text || ''),
-              createdAt: tsToIso(data.createdAt),
+              createdAt: resolvedCreatedAt,
+              ...(meta?.suggestedTasks ? { suggestedTasks: meta.suggestedTasks } : {}),
+              ...(meta?.suggestedCompletions ? { suggestedCompletions: meta.suggestedCompletions } : {}),
+              ...(meta?.sharedDiaryTitle ? { sharedDiaryTitle: meta.sharedDiaryTitle } : {}),
+              ...(meta?.audioUrl ? { audioUrl: meta.audioUrl } : {}),
+              ...(meta?.audioDurationSec !== undefined ? { audioDurationSec: meta.audioDurationSec } : {}),
+              ...(meta?.isVoiceNote ? { isVoiceNote: meta.isVoiceNote } : {}),
             };
           });
-          items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-          setCompanionMessages(items);
+          setCompanionMessages((prev) => {
+            // Preserve optimistic / session-only messages not yet echoed in snapshot
+            const nowMs = Date.now();
+            const extras = prev.filter((m) => {
+              if (seenIds.has(m.id)) return false;
+              const ageMs = nowMs - Date.parse(m.createdAt || '');
+              return m.isVoiceNote || (Number.isFinite(ageMs) && ageMs < 60_000);
+            });
+            const merged = [...items, ...extras];
+            merged.sort((a, b) => {
+              const cmp = a.createdAt.localeCompare(b.createdAt);
+              return cmp !== 0 ? cmp : a.id.localeCompare(b.id);
+            });
+            return merged.slice(-80);
+          });
         },
         (err) => {
           console.warn('[Firestore chat sync]', err.message);
@@ -762,6 +805,7 @@ export function useBookStore() {
       setDiaryEntries([]);
       setHabits([]);
       setCompanionMessages([]);
+      companionMetaRef.current.clear();
       setReminders([]);
       setProfileLoaded(false);
     } catch (err) {
@@ -1109,7 +1153,17 @@ export function useBookStore() {
   const appendCompanionMessage = useCallback(
     async (msg: CompanionMessage) => {
       if (!uid || !isVerifiedSession) return;
-      setCompanionMessages((prev) => [...prev, msg]);
+      // Preserve rich client metadata (suggestedTasks, suggestedCompletions, voice audio) across Firestore snapshots
+      companionMetaRef.current.set(msg.id, {
+        createdAt: msg.createdAt,
+        ...(msg.suggestedTasks ? { suggestedTasks: msg.suggestedTasks } : {}),
+        ...(msg.suggestedCompletions ? { suggestedCompletions: msg.suggestedCompletions } : {}),
+        ...(msg.sharedDiaryTitle ? { sharedDiaryTitle: msg.sharedDiaryTitle } : {}),
+        ...(msg.audioUrl ? { audioUrl: msg.audioUrl } : {}),
+        ...(msg.audioDurationSec !== undefined ? { audioDurationSec: msg.audioDurationSec } : {}),
+        ...(msg.isVoiceNote ? { isVoiceNote: msg.isVoiceNote } : {}),
+      });
+      setCompanionMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
       // Respect user's "Store previous chats" preference
       if (profile.storeChatHistory === false) return;
       try {
@@ -1128,6 +1182,15 @@ export function useBookStore() {
 
   const updateSuggestedTaskStatus = useCallback(
     (messageId: string, index: number, status: 'added' | 'dismissed') => {
+      const existingMeta = companionMetaRef.current.get(messageId);
+      if (existingMeta?.suggestedTasks) {
+        companionMetaRef.current.set(messageId, {
+          ...existingMeta,
+          suggestedTasks: existingMeta.suggestedTasks.map((st, idx) =>
+            idx === index ? { ...st, status } : st,
+          ),
+        });
+      }
       setCompanionMessages((prev) =>
         prev.map((m) => {
           if (m.id !== messageId || !m.suggestedTasks) return m;
@@ -1145,6 +1208,15 @@ export function useBookStore() {
 
   const updateSuggestedCompletionStatus = useCallback(
     (messageId: string, index: number, status: 'done' | 'dismissed') => {
+      const existingMeta = companionMetaRef.current.get(messageId);
+      if (existingMeta?.suggestedCompletions) {
+        companionMetaRef.current.set(messageId, {
+          ...existingMeta,
+          suggestedCompletions: existingMeta.suggestedCompletions.map((sc, idx) =>
+            idx === index ? { ...sc, status } : sc,
+          ),
+        });
+      }
       setCompanionMessages((prev) =>
         prev.map((m) => {
           if (m.id !== messageId || !m.suggestedCompletions) return m;
@@ -1164,6 +1236,7 @@ export function useBookStore() {
     if (!uid || !isVerifiedSession) return;
     const ids = companionMessages.map((m) => m.id);
     setCompanionMessages([]);
+    companionMetaRef.current.clear();
     for (const id of ids) {
       try {
         await deleteDoc(doc(db, 'users', uid, 'companionMessages', id));
